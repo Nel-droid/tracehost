@@ -1,0 +1,28 @@
+# Captured data
+server/capture.db
+server/*.db
+server/*.db-journal
+**/upload_state.json
+**/capture.jsonl
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Local state
+*.log
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Env files
+.env
+.env.*

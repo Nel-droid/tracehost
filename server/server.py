@@ -1,0 +1,1508 @@
+#!/usr/bin/env python3
+"""
+Collection server + review dashboard  (AUTHORIZED MONITORING USE ONLY)
+======================================================================
+
+tracehost — central collection server and review dashboard for the tracehost
+endpoint telemetry agents. Agents upload captured records here over HTTP;
+operators open the dashboard in a browser to review what was typed, on which
+machine, by which user, and in which application/site.
+
+Intended for sanctioned, consented monitoring in test or lab environments.
+Not for covert surveillance.
+
+Endpoints:
+  POST /ingest          agents upload records (requires X-Token header)
+  GET  /               dashboard UI
+  GET  /api/records    filtered/paginated data for the dashboard
+  GET  /api/machines   list of machines/users seen (for filter dropdowns)
+  GET  /api/stats      summary counts
+
+Dependencies: flask  (see requirements.txt)
+Run:  python server.py        (listens on 0.0.0.0:8000)
+"""
+
+import os
+import csv
+import json
+import re
+import sqlite3
+import datetime
+from datetime import timedelta
+import io
+import hashlib
+import secrets
+from functools import wraps
+from flask import Flask, request, jsonify, render_template, Response, session, redirect, url_for
+
+try:
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    HAS_OPENPYXL = True
+except ImportError:
+    HAS_OPENPYXL = False
+
+try:
+    import ldap3
+    HAS_LDAP = True
+except ImportError:
+    HAS_LDAP = False
+
+# ---------------------------------------------------------------------------
+# CONFIG
+# ---------------------------------------------------------------------------
+INGEST_TOKEN = os.environ.get("KL_TOKEN", "change-me-shared-lab-token")
+DB_PATH      = os.environ.get("KL_DB", os.path.join(os.path.dirname(__file__), "capture.db"))
+HOST         = os.environ.get("KL_HOST", "0.0.0.0")
+PORT         = int(os.environ.get("KL_PORT", "8000"))
+
+# --- Authentication ---
+# Mode: "ad" (Active Directory LDAP), "local" (username/password), "none" (no auth)
+AUTH_MODE    = os.environ.get("KL_AUTH_MODE", "local")
+# AD/LDAP settings
+AD_SERVER    = os.environ.get("KL_AD_SERVER", "ldap.example.local")
+AD_DOMAIN    = os.environ.get("KL_AD_DOMAIN", "example.local")
+AD_BASE_DN   = os.environ.get("KL_AD_BASE_DN", "")  # auto-derived from domain if empty
+# Local fallback credentials (used when AUTH_MODE=local or AD is unreachable)
+# IMPORTANT: change this default password before deploying anywhere.
+LOCAL_USERS  = json.loads(os.environ.get("KL_LOCAL_USERS",
+    '[{"username":"admin","password":"change-me-now","role":"admin"}]'))
+
+# --- Security Intelligence Engine ---
+# Telegram handles authorized to share credentials
+# NOTE: Only use unique identifiers, NOT short first names (they match your own name in the window title)
+APPROVED_CONTACTS = [
+    # Admins (Telegram usernames)
+    "marvincybersec",
+    "Benjamin_cybersec",
+    "CyberSecurity_departmentt",
+    "Eliot_cybersec",
+    # Managers / Owners (Telegram usernames)
+    "RonldTrump",
+    "T_Wilson11",
+    "stevehunterFL",
+]
+
+def _extract_telegram_contact(window_title):
+    """Extract the contact name from a Telegram window title.
+    Formats: 'Name @ Contact (ID)', 'Contact — Telegram', 'Contact', etc.
+    Returns the contact portion only, stripping out the user's own name."""
+    w = window_title or ""
+    # Format: "YourName @ ContactName (12345)" — take part after @
+    if " @ " in w:
+        contact_part = w.split(" @ ", 1)[1]
+        # Remove trailing (ID)
+        contact_part = re.sub(r'\s*\(\d+\)\s*$', '', contact_part)
+        return contact_part.strip()
+    # Format: "ContactName — Telegram"
+    if "—" in w:
+        return w.split("—")[0].strip().replace("Telegram", "").strip()
+    if "-" in w and "Telegram" in w:
+        return w.split("-")[0].strip().replace("Telegram", "").strip()
+    # Remove "Telegram" from title
+    return w.replace("Telegram", "").strip()
+
+def _is_approved_contact(window_title):
+    """Check if the Telegram chat is with an approved contact."""
+    contact = _extract_telegram_contact(window_title)
+    if not contact:
+        return False
+    contact_lower = contact.lower()
+    for approved in APPROVED_CONTACTS:
+        if approved.lower() in contact_lower:
+            return True
+    return False
+
+# Patterns that look like credentials being shared
+_CRED_SHARE_PATTERNS = [
+    re.compile(r'\b(password|passwd|pwd|pass)\s*[:=]?\s*.{3,}', re.I),
+    re.compile(r'\b(token|api[_-]?key|secret)\s*[:=]?\s*\S{6,}', re.I),
+    re.compile(r'\b(login|cred|credential)\s*[:=]?\s*.{3,}', re.I),
+    re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}\s*[:/ ]\s*\S{4,}', re.I),  # email:password on same line
+    re.compile(r'\b\d{1,3}(\.\d{1,3}){3}\b'),  # IP addresses
+    re.compile(r'\b(ssh|rdp|vnc|ftp)\b', re.I),
+]
+
+# High-entropy string detector — catches bare passwords like "n9&8G*GTj58ksksbwgL&1"
+def _looks_like_password(text):
+    """Check if text contains a high-entropy string that looks like a password.
+    Must be a single token (no spaces), 8+ chars, with mixed character classes
+    AND not look like a normal English word or sentence fragment.
+    """
+    for word in re.split(r'\s+', text):
+        word = word.strip('.,;:!?()[]{}"\'-')
+        if len(word) < 8:
+            continue
+        # Skip if mostly alphabetic — normal words like "everything", "password"
+        alpha_ratio = sum(1 for c in word if c.isalpha()) / len(word)
+        if alpha_ratio > 0.85:
+            continue
+        has_upper = bool(re.search(r'[A-Z]', word))
+        has_lower = bool(re.search(r'[a-z]', word))
+        has_digit = bool(re.search(r'[0-9]', word))
+        has_special = bool(re.search(r'[^A-Za-z0-9]', word))
+        complexity = sum([has_upper, has_lower, has_digit, has_special])
+        digit_ratio = sum(1 for c in word if c.isdigit()) / len(word)
+        # Need ALL 4 classes, OR 3 classes where digits are >15% of the string
+        if complexity >= 4:
+            return True
+        if complexity >= 3 and has_digit and digit_ratio > 0.15:
+            return True
+    return False
+
+# Email pattern — detects email addresses in text
+_EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}', re.I)
+
+# Apps considered messaging / sharing platforms
+_MSG_APPS = re.compile(r'telegram|whatsapp|signal|viber|messenger|discord|slack|teams', re.I)
+
+def _scan_record(record):
+    """
+    Scan a single record for policy violations.
+    Returns list of alert dicts or empty list.
+    """
+    alerts = []
+    text = (record.get("text") or "").strip()
+    window = (record.get("window_title") or "").strip()
+    process = (record.get("process") or "").strip()
+    if not text:
+        return alerts
+
+    combined = f"{process} {window}".lower()
+    is_telegram = "telegram" in combined
+    is_messaging = bool(_MSG_APPS.search(combined))
+
+    # --- Rule 1: Credential sharing via Telegram with unauthorized contact ---
+    if is_telegram:
+        has_cred = any(p.search(text) for p in _CRED_SHARE_PATTERNS)
+        # Also detect: email + password-like string pair (even without "password:" label)
+        has_email = bool(_EMAIL_RE.search(text))
+        has_passlike = _looks_like_password(text)
+        # Email alone in a messaging app is worth noting
+        is_cred_pair = has_email and has_passlike  # email + password in same record
+        if has_cred or is_cred_pair or (has_email and has_passlike):
+            # Check if the window title mentions an approved contact
+            approved = _is_approved_contact(window)
+            if not approved:
+                contact = _extract_telegram_contact(window)
+                if is_cred_pair:
+                    detail = f"Email + password pair shared via Telegram with '{contact}'. Email detected with high-entropy password string. Text: {text[:150]}"
+                else:
+                    detail = f"Credentials shared via Telegram with '{contact}' — not an approved security contact. Text: {text[:150]}"
+                alerts.append({
+                    "severity": "critical",
+                    "category": "credential_sharing",
+                    "title": "Unauthorized credential sharing detected",
+                    "detail": detail,
+                })
+        # Detect email alone (might be first half of a credential pair)
+        elif has_email and not _is_approved_contact(window):
+            contact = _extract_telegram_contact(window)
+            alerts.append({
+                "severity": "medium",
+                "category": "email_in_chat",
+                "title": "Email address shared in Telegram",
+                "detail": f"Email address detected in chat with '{contact}'. May be part of credential sharing. Text: {text[:120]}",
+            })
+        # Detect bare password-like string (second half of a pair)
+        elif has_passlike and not _is_approved_contact(window):
+            contact = _extract_telegram_contact(window)
+            alerts.append({
+                "severity": "high",
+                "category": "credential_sharing",
+                "title": "Possible password shared in Telegram",
+                "detail": f"High-entropy string (likely password) sent via Telegram to '{contact}'. Text: {text[:120]}",
+            })
+
+    # --- Rule 2: Credential sharing via ANY messaging app (non-Telegram) ---
+    elif is_messaging:
+        has_cred = any(p.search(text) for p in _CRED_SHARE_PATTERNS)
+        has_email = bool(_EMAIL_RE.search(text))
+        has_passlike = _looks_like_password(text)
+        if has_cred or (has_email and has_passlike) or has_passlike:
+            app_name = process.replace(".exe", "")
+            sev = "critical" if (has_email and has_passlike) else "high"
+            alerts.append({
+                "severity": sev,
+                "category": "credential_sharing",
+                "title": f"Credentials detected in {app_name}",
+                "detail": f"Credential-like content found in {app_name} ({window[:60]}). Text: {text[:150]}",
+            })
+
+    # --- Rule 3: Password typed in a login page (informational) ---
+    if re.search(r'login|sign.?in|auth|portal', window, re.I):
+        if re.search(r'\[TAB\].*\[ENTER\]', text, re.I):
+            alerts.append({
+                "severity": "medium",
+                "category": "login_detected",
+                "title": "Login attempt detected",
+                "detail": f"User entered credentials on '{window[:80]}' via {process}",
+            })
+
+    # --- Rule 4: Admin / privileged commands ---
+    if re.search(r'\b(net\s+user|runas|psexec|mimikatz|powershell\s+-exec|reg\s+add|wmic|certutil)\b', text, re.I):
+        alerts.append({
+            "severity": "high",
+            "category": "privilege_escalation",
+            "title": "Privileged command detected",
+            "detail": f"Admin/security command in {process}: {text[:120]}",
+        })
+
+    # --- Rule 5: Sensitive file access ---
+    if re.search(r'(\\\\[A-Za-z0-9._-]+\\|[A-Z]:\\).*(password|credential|secret|private|\.pem|\.key|\.pfx|salary|finance|confidential)', text, re.I):
+        alerts.append({
+            "severity": "high",
+            "category": "sensitive_file",
+            "title": "Sensitive file path detected",
+            "detail": f"Access to sensitive file path: {text[:150]}",
+        })
+
+    return alerts
+
+
+def _process_alerts(record, record_id):
+    """Run detection engine on a record and store any alerts."""
+    alerts = _scan_record(record)
+    if not alerts:
+        return
+    conn = get_db()
+    now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    for a in alerts:
+        conn.execute(
+            "INSERT INTO alerts (severity,category,title,detail,machine,user,record_id,created_at) VALUES (?,?,?,?,?,?,?,?)",
+            (a["severity"], a["category"], a["title"], a["detail"],
+             record.get("machine",""), record.get("user",""), record_id, now))
+    conn.commit()
+    conn.close()
+
+
+app = Flask(__name__)
+app.secret_key = os.environ.get("KL_SECRET_KEY", secrets.token_hex(32))
+app.permanent_session_lifetime = timedelta(hours=12)  # sessions last 12 hours
+
+
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    conn = get_db()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS records (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            type         TEXT,
+            machine      TEXT,
+            user         TEXT,
+            window_title TEXT,
+            process      TEXT,
+            text         TEXT,
+            ts_start     TEXT,
+            ts_end       TEXT,
+            flush_reason TEXT,
+            received_at  TEXT
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_machine ON records(machine)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_user ON records(user)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ts ON records(ts_end)")
+    # --- Alerts table ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS alerts (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            severity     TEXT,
+            category     TEXT,
+            title        TEXT,
+            detail       TEXT,
+            machine      TEXT,
+            user         TEXT,
+            record_id    INTEGER,
+            acknowledged INTEGER DEFAULT 0,
+            created_at   TEXT
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(created_at)")
+    # --- Audit log table ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            action    TEXT,
+            username  TEXT,
+            detail    TEXT,
+            ts        TEXT
+        )
+    """)
+    conn.commit()
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Authentication system (AD/LDAP + local fallback)
+# ---------------------------------------------------------------------------
+def _derive_base_dn(domain):
+    """Convert 'example.local' -> 'DC=example,DC=local'."""
+    return ",".join(f"DC={p}" for p in domain.split("."))
+
+def _auth_ad(username, password):
+    """Authenticate against Active Directory via LDAP."""
+    if not HAS_LDAP:
+        return False, "ldap3 not installed"
+    domain = AD_DOMAIN
+    base_dn = AD_BASE_DN or _derive_base_dn(domain)
+    # Try UPN format: user@domain
+    upn = f"{username}@{domain}" if "@" not in username else username
+    try:
+        server = ldap3.Server(AD_SERVER, port=389, get_info=ldap3.ALL, connect_timeout=5)
+        conn = ldap3.Connection(server, user=upn, password=password,
+                                authentication=ldap3.SIMPLE, auto_bind=True)
+        # Search for user details
+        conn.search(base_dn, f"(sAMAccountName={ldap3.utils.conv.escape_filter_chars(username)})",
+                    attributes=["displayName", "memberOf", "sAMAccountName"])
+        display_name = username
+        if conn.entries:
+            display_name = str(conn.entries[0].displayName) if hasattr(conn.entries[0], 'displayName') else username
+        conn.unbind()
+        return True, display_name
+    except ldap3.core.exceptions.LDAPBindError:
+        return False, "Invalid credentials"
+    except ldap3.core.exceptions.LDAPSocketOpenError:
+        return False, "Cannot reach domain controller"
+    except Exception as e:
+        return False, str(e)
+
+def _auth_local(username, password):
+    """Authenticate against local user list."""
+    for u in LOCAL_USERS:
+        if u["username"].lower() == username.lower() and u["password"] == password:
+            return True, u.get("role", "user")
+    return False, "Invalid credentials"
+
+def _check_auth():
+    """Check if current request is authenticated."""
+    if AUTH_MODE == "none":
+        return True
+    return session.get("authenticated", False)
+
+def login_required(f):
+    """Decorator for routes that need authentication."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if AUTH_MODE == "none":
+            return f(*args, **kwargs)
+        if not session.get("authenticated"):
+            if request.is_json or request.path.startswith("/api/"):
+                return jsonify({"error": "unauthorized"}), 401
+            return redirect(url_for("login_page"))
+        return f(*args, **kwargs)
+    return decorated
+
+
+def _login_html(error=None, ad_mode=False):
+    """Return styled login page HTML."""
+    err_html = f'<div class="err">{error}</div>' if error else ''
+    mode_note = 'Sign in with your Active Directory account' if ad_mode else 'Sign in to access the monitoring console'
+    return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel — Sign In</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#050810;color:#edf1fa;font-family:"Inter",system-ui,sans-serif;padding:20px}}
+.wrap{{display:flex;gap:0;max-width:900px;width:100%;border-radius:20px;overflow:hidden;box-shadow:0 4px 40px rgba(0,0,0,.5)}}
+.left{{flex:1;background:linear-gradient(135deg,#1e1b4b,#312e81,#4338ca);padding:48px 40px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}}
+.left::before{{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 70%,rgba(99,102,241,.3),transparent 60%);pointer-events:none}}
+.left .logo{{display:flex;align-items:center;gap:12px;margin-bottom:28px;position:relative}}
+.left .logo .ic{{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:rgba(255,255,255,.15);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.1)}}
+.left .logo .ic svg{{width:24px;height:24px;color:#fff}}
+.left .logo .t{{font-weight:900;font-size:20px;color:#fff}}
+.left .logo .t span{{font-weight:400;opacity:.7;font-size:16px}}
+.left h2{{font-size:28px;font-weight:800;color:#fff;line-height:1.2;margin-bottom:12px;position:relative}}
+.left p{{color:rgba(255,255,255,.6);font-size:13px;line-height:1.6;position:relative}}
+.left .feat{{margin-top:28px;display:flex;flex-direction:column;gap:10px;position:relative}}
+.left .feat .f{{display:flex;align-items:center;gap:10px;color:rgba(255,255,255,.75);font-size:12px;font-weight:500}}
+.left .feat .f svg{{width:16px;height:16px;color:#a5b4fc;flex-shrink:0}}
+.right{{width:380px;background:#0c1220;padding:48px 36px;display:flex;flex-direction:column;justify-content:center}}
+.right h3{{font-size:20px;font-weight:800;margin-bottom:6px}}
+.right .sub{{font-size:12px;color:#586888;margin-bottom:28px}}
+.ff{{margin-bottom:16px}}
+.ff label{{display:block;font-size:10px;font-weight:700;color:#586888;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}}
+.ff input{{width:100%;padding:11px 14px;border:1px solid #1a2440;border-radius:10px;background:#111828;color:#edf1fa;font-size:13px;font-family:inherit;transition:.15s}}
+.ff input:focus{{outline:none;border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.12)}}
+.btn{{width:100%;padding:12px;border:0;border-radius:10px;background:#6366f1;color:#fff;font-size:14px;font-weight:700;cursor:pointer;transition:.15s;font-family:inherit;margin-top:4px}}
+.btn:hover{{background:#4f46e5}}.btn:active{{transform:scale(.98)}}
+.err{{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:10px 14px;color:#fb7185;font-size:12px;font-weight:500;margin-bottom:16px}}
+.foot{{margin-top:24px;text-align:center;font-size:9px;color:#3a4868}}
+@media(max-width:700px){{.wrap{{flex-direction:column}}.left{{padding:32px 28px}}.right{{width:100%;padding:32px 28px}}}}
+</style></head><body>
+<div class="wrap"><div class="left">
+<div class="logo"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5"/><circle cx="12" cy="12" r="3" fill="none"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg></div><div class="t">Sentinel <span>Console</span></div></div>
+<h2>Network Activity<br>Monitoring</h2>
+<p>Authorized endpoint monitoring console. For sanctioned, consented use in test and lab environments only.</p>
+<div class="feat">
+<div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg>Consented, policy-based endpoint monitoring</div>
+<div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>Real-time device activity tracking</div>
+<div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Credential &amp; sensitive data detection</div>
+<div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3l7 8v5l4 2v-7l7-8z"/></svg>All data retained on-premises</div>
+</div></div>
+<div class="right">
+<h3>Sign in</h3>
+<div class="sub">{mode_note}</div>
+{err_html}
+<form method="POST" action="/login">
+<div class="ff"><label>Username</label><input type="text" name="username" placeholder="Enter your username" autocomplete="username" autofocus required></div>
+<div class="ff"><label>Password</label><div style="position:relative"><input type="password" name="password" id="pw" placeholder="Enter your password" autocomplete="current-password" required style="padding-right:40px"><button type="button" onclick="const p=document.getElementById('pw');const s=p.type==='password';p.type=s?'text':'password';this.innerHTML=s?'<svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; width=&quot;16&quot; height=&quot;16&quot;><path d=&quot;M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22&quot;/></svg>':'<svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; width=&quot;16&quot; height=&quot;16&quot;><path d=&quot;M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z&quot;/><circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;3&quot;/></svg>'" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#586888;padding:4px;display:grid;place-items:center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+<button type="submit" class="btn">Sign in</button>
+</form>
+<div class="foot">tracehost &middot; Authorized Monitoring Use Only</div>
+</div></div></body></html>'''
+
+
+# ---------------------------------------------------------------------------
+# Ingest  (from agents)
+# ---------------------------------------------------------------------------
+@app.route("/ingest", methods=["POST"])
+def ingest():
+    if request.headers.get("X-Token") != INGEST_TOKEN:
+        return jsonify({"error": "unauthorized"}), 401
+    payload = request.get_json(silent=True) or {}
+    records = payload.get("records", [])
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    for r in records:
+        conn.execute(
+            """INSERT INTO records
+               (type, machine, user, window_title, process, text,
+                ts_start, ts_end, flush_reason, received_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (
+                r.get("type"), r.get("machine"), r.get("user"),
+                r.get("window_title"), r.get("process"), r.get("text") or r.get("message"),
+                r.get("ts_start") or r.get("ts"), r.get("ts_end") or r.get("ts"),
+                r.get("flush_reason"), now,
+            ),
+        )
+    conn.commit()
+    # Run detection engine on each ingested record
+    # Get the last N inserted IDs
+    last_id = conn.execute("SELECT MAX(id) FROM records").fetchone()[0] or 0
+    conn.close()
+    for i, r in enumerate(records):
+        rid = last_id - len(records) + 1 + i
+        try:
+            _process_alerts(r, rid)
+        except Exception:
+            pass  # detection must never break ingest
+    return jsonify({"stored": len(records)}), 200
+
+
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+@app.after_request
+def no_cache(resp):
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login_page():
+    if AUTH_MODE == "none":
+        return redirect("/")
+    if session.get("authenticated"):
+        return redirect("/")
+    error = None
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if not username or not password:
+            error = "Please enter both username and password."
+        else:
+            authenticated = False
+            display_name = username
+            # Try AD first if configured
+            if AUTH_MODE == "ad" and HAS_LDAP:
+                ok, msg = _auth_ad(username, password)
+                if ok:
+                    authenticated = True
+                    display_name = msg
+                else:
+                    # Fallback to local if AD unreachable
+                    if "Cannot reach" in msg:
+                        ok2, role = _auth_local(username, password)
+                        if ok2:
+                            authenticated = True
+                            error = None
+                        else:
+                            error = f"AD unreachable, local auth failed."
+                    else:
+                        error = "Invalid username or password."
+            else:
+                # Local auth only
+                ok, role = _auth_local(username, password)
+                if ok:
+                    authenticated = True
+                else:
+                    error = "Invalid username or password."
+            if authenticated:
+                session["authenticated"] = True
+                session["username"] = username
+                session["display_name"] = display_name
+                session.permanent = True
+                _audit("login", f"User '{username}' signed in ({AUTH_MODE} auth)")
+                return redirect("/")
+            else:
+                _audit("login_failed", f"Failed login attempt for '{username}'")
+    # Render login page
+    ad_mode = AUTH_MODE == "ad"
+    return Response(_login_html(error, ad_mode), mimetype="text/html")
+
+
+@app.route("/logout")
+def logout():
+    user = session.get("username", "unknown")
+    _audit("logout", f"User '{user}' signed out")
+    session.clear()
+    return redirect(url_for("login_page"))
+
+
+@app.route("/api/session")
+def api_session():
+    """Return current session info for the dashboard."""
+    if not session.get("authenticated"):
+        return jsonify({"authenticated": False})
+    return jsonify({
+        "authenticated": True,
+        "username": session.get("username", ""),
+        "display_name": session.get("display_name", ""),
+    })
+
+
+@app.route("/")
+@login_required
+def index():
+    return render_template("dashboard.html")
+
+
+@app.route("/api/machines")
+@login_required
+def api_machines():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT DISTINCT machine, user FROM records ORDER BY machine, user"
+    ).fetchall()
+    conn.close()
+    return jsonify([{"machine": r["machine"], "user": r["user"]} for r in rows])
+
+
+@app.route("/api/stats")
+@login_required
+def api_stats():
+    conn = get_db()
+    total = conn.execute("SELECT COUNT(*) c FROM records WHERE type='keys'").fetchone()["c"]
+    clips = conn.execute("SELECT COUNT(*) c FROM records WHERE type='clipboard'").fetchone()["c"]
+    machines = conn.execute("SELECT COUNT(DISTINCT machine) c FROM records").fetchone()["c"]
+    last = conn.execute("SELECT MAX(ts_end) m FROM records WHERE type='keys' OR type='clipboard'").fetchone()["m"]
+    conn.close()
+    return jsonify({"entries": total, "clipboard": clips,
+                    "machines": machines, "last_seen": last})
+
+
+def _build_filters(args, default_types="keys,clipboard"):
+    """Shared WHERE-clause builder for records / analytics / export."""
+    machine = args.get("machine", "")
+    user    = args.get("user", "")
+    process = args.get("process", "")
+    search  = args.get("q", "")
+    since   = args.get("since", "")
+    until   = args.get("until", "")
+    types   = args.get("types", default_types)
+    type_list = [t.strip() for t in types.split(",") if t.strip()]
+    where, params = [], []
+    if type_list:
+        placeholders = ",".join("?" for _ in type_list)
+        where.append(f"type IN ({placeholders})")
+        params.extend(type_list)
+    if machine:
+        where.append("machine = ?"); params.append(machine)
+    if user:
+        where.append("user = ?"); params.append(user)
+    if process:
+        where.append("process LIKE ?"); params.append(f"%{process}%")
+    if search:
+        where.append("(text LIKE ? OR window_title LIKE ?)")
+        params += [f"%{search}%", f"%{search}%"]
+    if since:
+        where.append("ts_end >= ?"); params.append(since)
+    if until:
+        where.append("ts_end <= ?"); params.append(until)
+    clause = " AND ".join(where) if where else "1=1"
+    return clause, params
+
+
+@app.route("/api/analytics")
+@login_required
+def api_analytics():
+    """
+    Aggregated metrics for the dashboard charts. Honours the same filters as
+    /api/records (machine, user, process, q, since, until, types), so the
+    visualizations always reflect the current view.
+
+    Returns:
+      daily        [{date, keys, clips}]   last 14 calendar days (oldest->newest)
+      hour_of_day  [24] total activity count per hour-of-day (0..23)
+      dow          [7]  activity count per weekday (Mon..Sun)
+      top_apps     [{app, count}]          busiest applications (max 8)
+      machines     [{machine, count}]      volume per machine
+      today        int   activity records dated today
+      yesterday    int   activity records dated yesterday
+      trend_pct    float today vs yesterday (null when yesterday is 0)
+      avg_len      float mean characters per keystroke record
+    """
+    clause, params = _build_filters(request.args)
+    conn = get_db()
+
+    def q(sql, extra=()):
+        return conn.execute(sql, params + list(extra)).fetchall()
+
+    # last 14 days
+    daily_rows = q(
+        f"""SELECT substr(ts_end,1,10) AS d,
+                   SUM(CASE WHEN type='keys' THEN 1 ELSE 0 END)      AS keys,
+                   SUM(CASE WHEN type='clipboard' THEN 1 ELSE 0 END) AS clips
+            FROM records WHERE {clause} AND ts_end IS NOT NULL AND ts_end != ''
+            GROUP BY d ORDER BY d DESC LIMIT 14""")
+    daily_map = {r["d"]: {"keys": r["keys"] or 0, "clips": r["clips"] or 0} for r in daily_rows}
+    today = datetime.date.today()
+    daily = []
+    for i in range(13, -1, -1):
+        d = (today - datetime.timedelta(days=i)).isoformat()
+        cell = daily_map.get(d, {"keys": 0, "clips": 0})
+        daily.append({"date": d, "keys": cell["keys"], "clips": cell["clips"]})
+
+    # hour of day (24 buckets)
+    hod = [0] * 24
+    for r in q(f"SELECT substr(ts_end,12,2) AS hh, COUNT(*) c FROM records "
+               f"WHERE {clause} GROUP BY hh"):
+        try:
+            hod[int(r["hh"])] = r["c"]
+        except (TypeError, ValueError):
+            pass
+
+    # day of week (Mon=0 .. Sun=6)
+    dow = [0] * 7
+    for r in daily_rows:
+        try:
+            wd = datetime.date.fromisoformat(r["d"]).weekday()
+            dow[wd] += (r["keys"] or 0) + (r["clips"] or 0)
+        except (TypeError, ValueError):
+            pass
+
+    top_apps = [{"app": (r["process"] or "unknown"), "count": r["c"]}
+                for r in q(f"SELECT process, COUNT(*) c FROM records WHERE {clause} "
+                           f"GROUP BY process ORDER BY c DESC LIMIT 8")]
+
+    machines = [{"machine": r["machine"], "count": r["c"]}
+                for r in q(f"SELECT machine, COUNT(*) c FROM records WHERE {clause} "
+                           f"AND machine IS NOT NULL AND machine != '' "
+                           f"GROUP BY machine ORDER BY c DESC LIMIT 12")]
+
+    t_str, y_str = today.isoformat(), (today - datetime.timedelta(days=1)).isoformat()
+    today_n = daily_map.get(t_str, {})
+    yday_n  = daily_map.get(y_str, {})
+    today_c = (today_n.get("keys", 0) + today_n.get("clips", 0))
+    yday_c  = (yday_n.get("keys", 0) + yday_n.get("clips", 0))
+    trend = round((today_c - yday_c) / yday_c * 100, 1) if yday_c else None
+
+    avg_row = q(f"SELECT AVG(LENGTH(text)) a FROM records WHERE {clause} AND type='keys'")
+    avg_len = round(avg_row[0]["a"], 1) if avg_row and avg_row[0]["a"] else 0
+
+    conn.close()
+    return jsonify({
+        "daily": daily, "hour_of_day": hod, "dow": dow,
+        "top_apps": top_apps, "machines": machines,
+        "today": today_c, "yesterday": yday_c, "trend_pct": trend,
+        "avg_len": avg_len,
+    })
+
+
+# Status thresholds (seconds): online if seen within ONLINE, idle within IDLE,
+# otherwise offline. Agents send a heartbeat ~every 30s, so 90s/600s is safe.
+ONLINE_SECS = int(os.environ.get("KL_ONLINE_SECS", "90"))
+IDLE_SECS   = int(os.environ.get("KL_IDLE_SECS", "600"))
+
+
+def _parse_ts(s):
+    """Best-effort parse of the agent's ISO timestamps."""
+    if not s:
+        return None
+    s = s.replace(" ", "T")
+    for cut in (s, s.split(".")[0]):
+        try:
+            return datetime.datetime.fromisoformat(cut)
+        except Exception:
+            continue
+    return None
+
+
+@app.route("/api/agents")
+@login_required
+def api_agents():
+    """
+    Per-machine connection status for the demo dashboard. Uses the most recent
+    record of ANY type (including heartbeats) as 'last seen', so a machine with
+    the agent running but no typing still shows as online.
+    """
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT machine,
+                  MAX(ts_end) AS last_seen,
+                  MAX(CASE WHEN type IN ('keys','clipboard') THEN ts_end END) AS last_activity,
+                  SUM(CASE WHEN type='keys' THEN 1 ELSE 0 END)      AS keys,
+                  SUM(CASE WHEN type='clipboard' THEN 1 ELSE 0 END) AS clips
+           FROM records
+           WHERE machine IS NOT NULL AND machine != ''
+           GROUP BY machine
+           ORDER BY machine"""
+    ).fetchall()
+    conn.close()
+
+    now = datetime.datetime.now()
+    out = []
+    counts = {"online": 0, "idle": 0, "offline": 0}
+    for r in rows:
+        ts = _parse_ts(r["last_seen"])
+        age = (now - ts).total_seconds() if ts else None
+        if age is None or age > IDLE_SECS:
+            status = "offline"
+        elif age <= ONLINE_SECS:
+            status = "online"
+        else:
+            status = "idle"
+        counts[status] += 1
+        out.append({
+            "machine": r["machine"],
+            "status": status,
+            "last_seen": r["last_seen"],
+            "last_activity": r["last_activity"],
+            "age_secs": int(age) if age is not None else None,
+            "keys": r["keys"] or 0,
+            "clips": r["clips"] or 0,
+        })
+    return jsonify({"agents": out, "counts": counts,
+                    "online_secs": ONLINE_SECS, "idle_secs": IDLE_SECS})
+
+
+@app.route("/api/records")
+@login_required
+def api_records():
+    machine = request.args.get("machine", "")
+    user    = request.args.get("user", "")
+    process = request.args.get("process", "")
+    search  = request.args.get("q", "")
+    since   = request.args.get("since", "")
+    until   = request.args.get("until", "")
+    limit   = min(int(request.args.get("limit", "200")), 2000)
+    offset  = int(request.args.get("offset", "0"))
+
+    types = request.args.get("types", "keys,clipboard")
+    type_list = [t.strip() for t in types.split(",") if t.strip()]
+    placeholders = ",".join("?" for _ in type_list)
+    where, params = [f"type IN ({placeholders})"], list(type_list)
+    if machine:
+        where.append("machine = ?"); params.append(machine)
+    if user:
+        where.append("user = ?"); params.append(user)
+    if process:
+        where.append("process LIKE ?"); params.append(f"%{process}%")
+    if search:
+        where.append("(text LIKE ? OR window_title LIKE ?)")
+        params += [f"%{search}%", f"%{search}%"]
+    if since:
+        where.append("ts_end >= ?"); params.append(since)
+    if until:
+        where.append("ts_end <= ?"); params.append(until)
+
+    sql = ("SELECT id, type, machine, user, window_title, process, text, ts_start, ts_end "
+           "FROM records WHERE " + " AND ".join(where) +
+           " ORDER BY ts_end DESC LIMIT ? OFFSET ?")
+    params += [limit, offset]
+
+    conn = get_db()
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+    # Merge consecutive records from same machine+process+window within 30s
+    merged = _merge_records([dict(r) for r in rows])
+    return jsonify(merged)
+
+
+def _merge_records(records, gap_secs=30):
+    """Merge consecutive records from the same machine, process and window
+    that are close together in time. This fixes the agent's buffer flushing
+    splitting single typing sessions into many tiny records."""
+    if not records:
+        return records
+    merged = []
+    current = None
+    for r in records:
+        if current is None:
+            current = dict(r)
+            continue
+        # Check if this record should merge with current
+        same_ctx = (
+            r.get("machine") == current.get("machine") and
+            r.get("process") == current.get("process") and
+            r.get("window_title") == current.get("window_title") and
+            r.get("type") == current.get("type") and
+            r.get("user") == current.get("user")
+        )
+        if same_ctx:
+            # Check time gap (records come newest-first)
+            t_cur = _parse_ts(current.get("ts_end"))
+            t_rec = _parse_ts(r.get("ts_end"))
+            if t_cur and t_rec:
+                gap = abs((t_cur - t_rec).total_seconds())
+                if gap <= gap_secs:
+                    # Merge: older record's text goes first
+                    old_text = r.get("text") or ""
+                    cur_text = current.get("text") or ""
+                    current["text"] = old_text + cur_text
+                    # Keep the earliest ts_start and latest ts_end
+                    current["ts_start"] = r.get("ts_start") or current.get("ts_start")
+                    # ts_end stays as current (newest)
+                    current["id"] = current.get("id")  # keep newest id
+                    continue
+        # Different context or too far apart — flush current, start new
+        merged.append(current)
+        current = dict(r)
+    if current:
+        merged.append(current)
+    return merged
+
+
+@app.route("/api/export")
+@login_required
+def export_csv():
+    machine = request.args.get("machine", "")
+    user = request.args.get("user", "")
+    process = request.args.get("process", "")
+    search = request.args.get("q", "")
+    since = request.args.get("since", "")
+    until = request.args.get("until", "")
+    types = request.args.get("types", "keys,clipboard")
+
+    type_list = [t.strip() for t in types.split(",") if t.strip()]
+    where, params = [], []
+    if type_list:
+        placeholders = ",".join("?" for _ in type_list)
+        where.append(f"type IN ({placeholders})")
+        params.extend(type_list)
+    if machine:
+        where.append("machine = ?"); params.append(machine)
+    if user:
+        where.append("user = ?"); params.append(user)
+    if process:
+        where.append("process LIKE ?"); params.append(f"%{process}%")
+    if search:
+        where.append("(text LIKE ? OR window_title LIKE ?)")
+        params += [f"%{search}%", f"%{search}%"]
+    if since:
+        where.append("ts_end >= ?"); params.append(since)
+    if until:
+        where.append("ts_end <= ?"); params.append(until)
+
+    clause = " AND ".join(where) if where else "1=1"
+    sql = (f"SELECT type, machine, user, window_title, process, text, ts_start, ts_end "
+           f"FROM records WHERE {clause} ORDER BY ts_end DESC LIMIT 10000")
+
+    conn = get_db()
+    rows = conn.execute(sql, params).fetchall()
+    conn.close()
+
+    clean_rows = _prepare_export(rows)
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Time", "Device", "User", "Application", "Window", "Captured Text", "Sensitivity"])
+    for r in clean_rows:
+        app_name = (r["process"] or "").replace(".exe", "")
+        cleaned = _clean_text(r["text"])
+        sens = _sensitivity(r["text"], r["window_title"])
+        writer.writerow([r["ts_end"], r["machine"], r["user"], app_name,
+                         r["window_title"], cleaned, sens])
+
+    _audit("export_csv", f"Exported {len(clean_rows)} records as CSV")
+    resp = Response(buf.getvalue(), mimetype="text/csv")
+    resp.headers["Content-Disposition"] = f"attachment; filename=Sentinel_Export_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+    return resp
+
+
+# ---------------------------------------------------------------------------
+# Noise filter — matches the dashboard's client-side filter
+# ---------------------------------------------------------------------------
+_NOISE_RE = re.compile(
+    r'^\s*(\[(ALT_L|ALT_R|CTRL_L|CTRL_R|SHIFT|SHIFT_L|SHIFT_R|WIN|WIN_L|WIN_R|'
+    r'CAPS_LOCK|TAB|ESCAPE|F\d{1,2}|UP|DOWN|LEFT|RIGHT|HOME|END|PAGE_UP|PAGE_DOWN|'
+    r'INSERT|DELETE|DEL|NUM_LOCK|SCROLL_LOCK|PRINT_SCREEN|PAUSE|MENU)\]\s*)+$',
+    re.IGNORECASE
+)
+
+def _is_noise(row):
+    """Return True if a record is noise (modifier-only, empty, banner, etc.)."""
+    rtype = row["type"] or ""
+    if rtype in ("banner", "heartbeat"):
+        return True
+    text = (row["text"] or "").strip()
+    if not text:
+        return True
+    if _NOISE_RE.match(text):
+        return True
+    clean = text.strip()
+    if clean in ("[ENTER]", "[BACKSPACE]", "[SPACE]", "\u21b5"):
+        return True
+    # After stripping all special key tokens, if nothing meaningful remains
+    stripped2 = re.sub(r'\[[A-Z_]+\]', '', clean).replace('\u21b5', '').strip()
+    if len(stripped2) < 2:
+        return True  # single char or empty after cleaning
+    # Final check: if _clean_text produces empty or very short output, it's noise
+    cleaned = _clean_text(text)
+    if len(cleaned) < 2:
+        return True
+    return False
+
+
+def _clean_text(text):
+    """Convert raw captured text with key tokens into clean, readable text.
+    Handles: Shift (capitalize next letter), Backspace (delete prev char),
+    Caps Lock (toggle), Tab (→ tab char), Enter (→ newline), and strips
+    all modifier-only tokens (Alt, Ctrl, Win, etc.)."""
+    if not text:
+        return ""
+    # Tokenize: split into key tokens and literal characters
+    parts = re.split(r'(\[[A-Z_]+\]|\u21b5)', text)
+    result = []
+    shift_next = False
+    caps_on = False
+    for part in parts:
+        if not part:
+            continue
+        # Newline tokens
+        if part in ("[ENTER]", "\u21b5"):
+            result.append("\n")
+            shift_next = False
+            continue
+        # Backspace: remove last character
+        if part in ("[BACKSPACE]", "[DEL]"):
+            if result:
+                result.pop()
+            continue
+        # Tab
+        if part == "[TAB]":
+            result.append("\t")
+            shift_next = False
+            continue
+        # Space
+        if part == "[SPACE]":
+            result.append(" ")
+            shift_next = False
+            continue
+        # Shift: capitalize the next typed character
+        if part in ("[SHIFT]", "[SHIFT_L]", "[SHIFT_R]"):
+            shift_next = True
+            continue
+        # Caps Lock: toggle
+        if part == "[CAPS_LOCK]":
+            caps_on = not caps_on
+            continue
+        # Strip modifier-only keys silently
+        if re.match(r'^\[(ALT_L|ALT_R|CTRL_L|CTRL_R|WIN|WIN_L|WIN_R|NUM_LOCK|SCROLL_LOCK|PRINT_SCREEN|PAUSE|MENU|ESCAPE|INSERT|HOME|END|PAGE_UP|PAGE_DOWN|UP|DOWN|LEFT|RIGHT|F[0-9]{1,2})\]$', part):
+            continue
+        # Any other [KEY] token — strip it
+        if re.match(r'^\[[A-Z_]+\]$', part):
+            continue
+        # Literal text
+        for ch in part:
+            if shift_next:
+                result.append(ch.upper())
+                shift_next = False
+            elif caps_on and ch.isalpha():
+                result.append(ch.upper())
+            else:
+                result.append(ch)
+    # Join and clean up whitespace
+    out = "".join(result)
+    out = re.sub(r'[ \t]+', ' ', out).strip()
+    # Collapse multiple blank lines
+    out = re.sub(r'\n{3,}', '\n\n', out)
+    return out
+
+
+def _prepare_export(rows):
+    """Filter noise, merge consecutive records, and return clean rows for export."""
+    clean = [dict(r) for r in rows if not _is_noise(r)]
+    return _merge_records(clean, gap_secs=30)
+
+
+def _safe_str(text):
+    """Remove illegal XML/Excel characters from a string."""
+    if not text:
+        return ""
+    # Remove control characters except tab, newline, carriage return
+    return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]', '', str(text))
+
+
+_CRED_RE = re.compile(
+    r'(password|passwd|pwd|pass|token|bearer|jwt|api[_\-]?key|secret[_\-]?key|'
+    r'access[_\-]?key|credential|cred|admin|root|sudo|ssh|private[_\-]?key)',
+    re.IGNORECASE
+)
+
+def _sensitivity(text, window_title):
+    """Detect sensitivity level: 'credential', 'url', 'email', or ''."""
+    combined = (text or '') + ' ' + (window_title or '')
+    if _CRED_RE.search(combined):
+        return "⚠ CREDENTIAL"
+    if re.search(r'https?://', combined, re.IGNORECASE):
+        return "URL"
+    if re.search(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}', combined, re.IGNORECASE):
+        return "EMAIL"
+    return ""
+
+
+# ---------------------------------------------------------------------------
+# Professional Excel export
+# ---------------------------------------------------------------------------
+@app.route("/api/export-xlsx")
+@login_required
+def export_xlsx():
+    if not HAS_OPENPYXL:
+        return jsonify({"error": "openpyxl not installed. Run: pip install openpyxl"}), 500
+
+    clause, params = _build_filters(request.args)
+    conn = get_db()
+    rows = conn.execute(
+        f"SELECT type, machine, user, window_title, process, text, ts_start, ts_end "
+        f"FROM records WHERE {clause} ORDER BY ts_end DESC LIMIT 10000", params
+    ).fetchall()
+    conn.close()
+
+    clean_rows = _prepare_export(rows)
+
+    wb = openpyxl.Workbook()
+
+    # --- SUMMARY sheet ---
+    ws_sum = wb.active
+    ws_sum.title = "Summary"
+    ws_sum.sheet_properties.tabColor = "4F46E5"
+
+    hdr_font = Font(name="Calibri", size=18, bold=True, color="1E293B")
+    sub_font = Font(name="Calibri", size=11, color="64748B")
+    label_font = Font(name="Calibri", size=11, bold=True, color="334155")
+    val_font = Font(name="Calibri", size=11, color="0F172A")
+    cred_fill = PatternFill(start_color="FDE8E8", end_color="FDE8E8", fill_type="solid")
+    cred_font = Font(name="Calibri", size=11, bold=True, color="DC2626")
+
+    ws_sum.column_dimensions['A'].width = 28
+    ws_sum.column_dimensions['B'].width = 40
+    ws_sum.merge_cells('A1:B1')
+    ws_sum['A1'] = "Sentinel — Activity Report"
+    ws_sum['A1'].font = hdr_font
+    ws_sum['A3'] = "Generated"
+    ws_sum['A3'].font = label_font
+    ws_sum['B3'] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ws_sum['B3'].font = val_font
+    ws_sum['A4'] = "Institution"
+    ws_sum['A4'].font = label_font
+    ws_sum['B4'] = "tracehost"
+    ws_sum['B4'].font = val_font
+    ws_sum['A5'] = "Classification"
+    ws_sum['A5'].font = label_font
+    ws_sum['B5'] = "Authorized Lab Monitoring"
+    ws_sum['B5'].font = val_font
+
+    machines = sorted(set(r["machine"] for r in clean_rows if r["machine"]))
+    users = sorted(set(r["user"] for r in clean_rows if r["user"]))
+    keys_count = sum(1 for r in clean_rows if r["type"] == "keys")
+    clip_count = sum(1 for r in clean_rows if r["type"] == "clipboard")
+    cred_count = sum(1 for r in clean_rows if _sensitivity(r["text"], r["window_title"]) == "⚠ CREDENTIAL")
+
+    ws_sum['A7'] = "Total Records (cleaned)"
+    ws_sum['A7'].font = label_font
+    ws_sum['B7'] = len(clean_rows)
+    ws_sum['B7'].font = val_font
+    ws_sum['A8'] = "Keystrokes"
+    ws_sum['A8'].font = label_font
+    ws_sum['B8'] = keys_count
+    ws_sum['B8'].font = val_font
+    ws_sum['A9'] = "Clipboard Captures"
+    ws_sum['A9'].font = label_font
+    ws_sum['B9'] = clip_count
+    ws_sum['B9'].font = val_font
+    ws_sum['A10'] = "Credentials Detected"
+    ws_sum['A10'].font = label_font
+    ws_sum['B10'] = cred_count
+    ws_sum['B10'].font = cred_font if cred_count else val_font
+    if cred_count:
+        ws_sum['B10'].fill = cred_fill
+    ws_sum['A11'] = "Devices"
+    ws_sum['A11'].font = label_font
+    ws_sum['B11'] = ", ".join(machines) if machines else "None"
+    ws_sum['B11'].font = val_font
+    ws_sum['A12'] = "Users"
+    ws_sum['A12'].font = label_font
+    ws_sum['B12'] = ", ".join(users) if users else "None"
+    ws_sum['B12'].font = val_font
+
+    # --- ALL ACTIVITY sheet ---
+    ws_all = wb.create_sheet("All Activity")
+    ws_all.sheet_properties.tabColor = "6366F1"
+    _write_data_sheet(ws_all, clean_rows)
+
+    # --- CREDENTIALS sheet (only sensitive) ---
+    cred_rows = [r for r in clean_rows if _sensitivity(r["text"], r["window_title"]) == "⚠ CREDENTIAL"]
+    if cred_rows:
+        ws_cred = wb.create_sheet("⚠ Credentials")
+        ws_cred.sheet_properties.tabColor = "DC2626"
+        _write_data_sheet(ws_cred, cred_rows, highlight=True)
+
+    # --- CLIPBOARD sheet ---
+    clip_rows = [r for r in clean_rows if r["type"] == "clipboard"]
+    if clip_rows:
+        ws_clip = wb.create_sheet("Clipboard")
+        ws_clip.sheet_properties.tabColor = "D97706"
+        _write_data_sheet(ws_clip, clip_rows)
+
+    # --- Per-device sheets ---
+    for machine in machines:
+        dev_rows = [r for r in clean_rows if r["machine"] == machine]
+        if dev_rows:
+            safe_name = machine[:28]  # Excel sheet name limit
+            ws_dev = wb.create_sheet(safe_name)
+            ws_dev.sheet_properties.tabColor = "0D9488"
+            _write_data_sheet(ws_dev, dev_rows)
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    _audit("export_xlsx", f"Exported {len(clean_rows)} records as Excel")
+    resp = Response(buf.getvalue(), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp.headers["Content-Disposition"] = f"attachment; filename=Sentinel_Report_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    return resp
+
+
+def _write_data_sheet(ws, rows, highlight=False):
+    """Write formatted data rows to an Excel worksheet."""
+    headers = ["Time", "Device", "User", "Application", "Window", "Captured Text", "Sensitivity"]
+    hdr_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    cell_font = Font(name="Calibri", size=10, color="1E293B")
+    mono_font = Font(name="Consolas", size=10, color="1E293B")
+    cred_fill = PatternFill(start_color="FDE8E8", end_color="FDE8E8", fill_type="solid")
+    cred_font = Font(name="Consolas", size=10, bold=True, color="DC2626")
+    clip_fill = PatternFill(start_color="FEF3D6", end_color="FEF3D6", fill_type="solid")
+    thin_border = Border(
+        bottom=Side(style='thin', color='E2E8F0')
+    )
+    wrap = Alignment(wrap_text=True, vertical='top')
+
+    widths = [18, 14, 12, 16, 28, 60, 16]
+    for i, w in enumerate(widths):
+        ws.column_dimensions[chr(65 + i)].width = w
+
+    for col, header in enumerate(headers, 1):
+        c = ws.cell(row=1, column=col, value=header)
+        c.font = hdr_font
+        c.fill = hdr_fill
+        c.alignment = Alignment(vertical='center')
+
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = f"A1:G{max(len(rows) + 1, 2)}"
+
+    for i, r in enumerate(rows, 2):
+        sens = _sensitivity(r["text"], r["window_title"])
+        cleaned = _safe_str(_clean_text(r["text"]))
+        app_name = _safe_str((r["process"] or "").replace(".exe", ""))
+
+        ws.cell(row=i, column=1, value=_safe_str(r["ts_end"] or "")).font = cell_font
+        ws.cell(row=i, column=2, value=_safe_str(r["machine"] or "")).font = cell_font
+        ws.cell(row=i, column=3, value=_safe_str(r["user"] or "")).font = cell_font
+        ws.cell(row=i, column=4, value=app_name).font = cell_font
+        ws.cell(row=i, column=5, value=_safe_str(r["window_title"] or "")).font = cell_font
+        ws.cell(row=i, column=5).alignment = wrap
+
+        text_cell = ws.cell(row=i, column=6, value=cleaned)
+        text_cell.alignment = wrap
+
+        sens_cell = ws.cell(row=i, column=7, value=sens)
+        sens_cell.font = cell_font
+
+        if sens == "⚠ CREDENTIAL":
+            text_cell.font = cred_font
+            text_cell.fill = cred_fill
+            sens_cell.font = Font(name="Calibri", size=10, bold=True, color="DC2626")
+            sens_cell.fill = cred_fill
+        elif r["type"] == "clipboard":
+            text_cell.font = mono_font
+            text_cell.fill = clip_fill
+        else:
+            text_cell.font = mono_font
+
+        for col in range(1, 8):
+            ws.cell(row=i, column=col).border = thin_border
+
+
+# ---------------------------------------------------------------------------
+# PDF-ready HTML report
+# ---------------------------------------------------------------------------
+@app.route("/api/export-pdf")
+@login_required
+def export_pdf_html():
+    """Generate a print-ready HTML report the browser can print to PDF."""
+    clause, params = _build_filters(request.args)
+    conn = get_db()
+    rows = conn.execute(
+        f"SELECT type, machine, user, window_title, process, text, ts_start, ts_end "
+        f"FROM records WHERE {clause} ORDER BY ts_end DESC LIMIT 5000", params
+    ).fetchall()
+    conn.close()
+
+    clean_rows = _prepare_export(rows)
+    machines = sorted(set(r["machine"] for r in clean_rows if r["machine"]))
+    keys_count = sum(1 for r in clean_rows if r["type"] == "keys")
+    clip_count = sum(1 for r in clean_rows if r["type"] == "clipboard")
+    cred_rows = [r for r in clean_rows if _sensitivity(r["text"], r["window_title"]) == "⚠ CREDENTIAL"]
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    def esc_h(s):
+        return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    # Build HTML report
+    html = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Sentinel Report — {now}</title>
+<style>
+@page{{margin:1.5cm;size:A4}}
+body{{font-family:Segoe UI,system-ui,sans-serif;font-size:11px;color:#1e293b;line-height:1.5;margin:0;padding:20px}}
+h1{{font-size:22px;font-weight:800;color:#1e293b;margin:0 0 4px;letter-spacing:-.02em}}
+.sub{{font-size:12px;color:#64748b;margin-bottom:16px}}
+.meta-row{{display:flex;gap:24px;margin-bottom:16px;font-size:11px}}
+.meta-row .m{{color:#64748b}}.meta-row b{{color:#1e293b}}
+.stat-row{{display:flex;gap:12px;margin-bottom:20px}}
+.stat{{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 16px;text-align:center;flex:1}}
+.stat .n{{font-size:22px;font-weight:800;color:#1e293b}}.stat .l{{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:#64748b;font-weight:700}}
+.stat.cred{{background:#fef2f2;border-color:#fecaca}}.stat.cred .n{{color:#dc2626}}
+h2{{font-size:14px;font-weight:700;color:#334155;margin:20px 0 8px;padding-bottom:4px;border-bottom:2px solid #e2e8f0}}
+table{{width:100%;border-collapse:collapse;font-size:10px;margin-bottom:16px}}
+th{{background:#1e293b;color:#fff;padding:7px 8px;text-align:left;font-weight:700;font-size:9px;text-transform:uppercase;letter-spacing:.06em}}
+td{{padding:6px 8px;border-bottom:1px solid #e2e8f0;vertical-align:top}}
+tr:nth-child(even){{background:#f8fafc}}
+.cred-row td{{background:#fef2f2!important}}
+.cred-row .captured{{color:#dc2626;font-weight:600}}
+.captured{{font-family:Consolas,monospace;font-size:10px;word-break:break-word}}
+.clip-row td{{background:#fffbeb!important}}
+.badge{{display:inline-block;font-size:8px;font-weight:700;text-transform:uppercase;padding:1px 5px;border-radius:3px;margin-right:4px}}
+.badge-cred{{background:#dc2626;color:#fff}}.badge-clip{{background:#d97706;color:#fff}}.badge-url{{background:#0d9488;color:#fff}}
+.footer{{margin-top:20px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:9px;color:#94a3b8;text-align:center}}
+@media print{{body{{padding:0}}}}
+</style></head><body>
+<h1>Sentinel — Activity Report</h1>
+<div class="sub">tracehost · Authorized Endpoint Monitoring</div>
+<div class="meta-row">
+  <span><span class="m">Generated:</span> <b>{now}</b></span>
+  <span><span class="m">Devices:</span> <b>{', '.join(machines) if machines else 'None'}</b></span>
+  <span><span class="m">Period:</span> <b>{clean_rows[-1]['ts_end'][:10] if clean_rows else '—'} to {clean_rows[0]['ts_end'][:10] if clean_rows else '—'}</b></span>
+</div>
+<div class="stat-row">
+  <div class="stat"><div class="n">{len(clean_rows)}</div><div class="l">Total Records</div></div>
+  <div class="stat"><div class="n">{keys_count}</div><div class="l">Keystrokes</div></div>
+  <div class="stat"><div class="n">{clip_count}</div><div class="l">Clipboard</div></div>
+  <div class="stat cred"><div class="n">{len(cred_rows)}</div><div class="l">Credentials</div></div>
+</div>"""
+
+    # Credentials section first (most important)
+    if cred_rows:
+        html += '<h2>⚠ Detected Credentials</h2><table><tr><th>Time</th><th>Device</th><th>User</th><th>App</th><th>Captured Text</th></tr>'
+        for r in cred_rows[:100]:
+            html += f'<tr class="cred-row"><td>{esc_h(r["ts_end"])}</td><td>{esc_h(r["machine"])}</td><td>{esc_h(r["user"])}</td><td>{esc_h((r["process"] or "").replace(".exe",""))}</td><td class="captured"><span class="badge badge-cred">CRED</span>{esc_h(_clean_text(r["text"]))}</td></tr>'
+        html += '</table>'
+
+    # Clipboard section
+    clip_rows_data = [r for r in clean_rows if r["type"] == "clipboard"]
+    if clip_rows_data:
+        html += '<h2>Clipboard Captures</h2><table><tr><th>Time</th><th>Device</th><th>User</th><th>App</th><th>Copied Text</th></tr>'
+        for r in clip_rows_data[:200]:
+            html += f'<tr class="clip-row"><td>{esc_h(r["ts_end"])}</td><td>{esc_h(r["machine"])}</td><td>{esc_h(r["user"])}</td><td>{esc_h((r["process"] or "").replace(".exe",""))}</td><td class="captured"><span class="badge badge-clip">CLIP</span>{esc_h(_clean_text(r["text"]))}</td></tr>'
+        html += '</table>'
+
+    # Full activity log
+    html += '<h2>Full Activity Log</h2><table><tr><th>Time</th><th>Device</th><th>User</th><th>App</th><th>Window</th><th>Captured</th><th>Flag</th></tr>'
+    for r in clean_rows[:500]:
+        sens = _sensitivity(r["text"], r["window_title"])
+        cls = ' class="cred-row"' if sens == "⚠ CREDENTIAL" else (' class="clip-row"' if r["type"] == "clipboard" else '')
+        badge = ''
+        if sens == "⚠ CREDENTIAL":
+            badge = '<span class="badge badge-cred">CRED</span>'
+        elif r["type"] == "clipboard":
+            badge = '<span class="badge badge-clip">CLIP</span>'
+        elif "URL" in sens:
+            badge = '<span class="badge badge-url">URL</span>'
+        html += f'<tr{cls}><td>{esc_h(r["ts_end"])}</td><td>{esc_h(r["machine"])}</td><td>{esc_h(r["user"])}</td><td>{esc_h((r["process"] or "").replace(".exe",""))}</td><td>{esc_h(r["window_title"])}</td><td class="captured">{badge}{esc_h(_clean_text(r["text"]))}</td><td>{esc_h(sens)}</td></tr>'
+    html += '</table>'
+
+    html += f'<div class="footer">tracehost · Generated {now} · Authorized Monitoring Use Only</div></body></html>'
+
+    _audit("export_pdf", f"Exported {len(clean_rows)} records as PDF report")
+    return Response(html, mimetype="text/html")
+
+
+@app.route("/api/records", methods=["DELETE"])
+@login_required
+def delete_records():
+    machine = request.args.get("machine", "")
+    conn = get_db()
+    if machine:
+        deleted = conn.execute("DELETE FROM records WHERE machine = ?", (machine,)).rowcount
+    else:
+        deleted = conn.execute("DELETE FROM records").rowcount
+    conn.commit()
+    conn.close()
+    target = machine or "all devices"
+    _audit("purge", f"Purged {deleted} records from {target}")
+    return jsonify({"deleted": deleted}), 200
+
+
+# ---------------------------------------------------------------------------
+# Alerts API
+# ---------------------------------------------------------------------------
+@app.route("/api/alerts")
+@login_required
+def api_alerts():
+    """Return alerts, newest first."""
+    conn = get_db()
+    limit = int(request.args.get("limit", 50))
+    ack = request.args.get("ack")  # "0" = unacknowledged only
+    q = "SELECT * FROM alerts"
+    params = []
+    if ack == "0":
+        q += " WHERE acknowledged=0"
+    q += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+    rows = conn.execute(q, params).fetchall()
+    total_unack = conn.execute("SELECT COUNT(*) c FROM alerts WHERE acknowledged=0").fetchone()["c"]
+    conn.close()
+    return jsonify({
+        "alerts": [dict(r) for r in rows],
+        "unacknowledged": total_unack,
+    })
+
+
+@app.route("/api/alerts/<int:alert_id>/ack", methods=["POST"])
+@login_required
+def ack_alert(alert_id):
+    """Acknowledge an alert."""
+    conn = get_db()
+    conn.execute("UPDATE alerts SET acknowledged=1 WHERE id=?", (alert_id,))
+    conn.commit()
+    conn.close()
+    # Audit log
+    _audit("alert_ack", f"Acknowledged alert #{alert_id}")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/alerts/ack-all", methods=["POST"])
+@login_required
+def ack_all_alerts():
+    """Acknowledge all alerts."""
+    conn = get_db()
+    n = conn.execute("UPDATE alerts SET acknowledged=1 WHERE acknowledged=0").rowcount
+    conn.commit()
+    conn.close()
+    _audit("alert_ack_all", f"Acknowledged {n} alerts")
+    return jsonify({"acknowledged": n})
+
+
+@app.route("/api/alerts/stats")
+@login_required
+def alert_stats():
+    """Alert summary stats."""
+    conn = get_db()
+    total = conn.execute("SELECT COUNT(*) c FROM alerts").fetchone()["c"]
+    unack = conn.execute("SELECT COUNT(*) c FROM alerts WHERE acknowledged=0").fetchone()["c"]
+    crit = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='critical' AND acknowledged=0").fetchone()["c"]
+    high = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='high' AND acknowledged=0").fetchone()["c"]
+    med = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='medium' AND acknowledged=0").fetchone()["c"]
+    # Risk per device
+    devices = {}
+    rows = conn.execute("SELECT machine, severity, COUNT(*) c FROM alerts WHERE acknowledged=0 GROUP BY machine, severity").fetchall()
+    for r in rows:
+        m = r["machine"]
+        if m not in devices:
+            devices[m] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "score": 0}
+        devices[m][r["severity"]] = r["c"]
+    for m, d in devices.items():
+        d["score"] = min(100, d["critical"] * 30 + d["high"] * 15 + d["medium"] * 5)
+    conn.close()
+    return jsonify({
+        "total": total, "unacknowledged": unack,
+        "critical": crit, "high": high, "medium": med,
+        "device_risk": devices,
+    })
+
+
+# ---------------------------------------------------------------------------
+# Audit log
+# ---------------------------------------------------------------------------
+def _audit(action, detail=""):
+    """Log an admin action."""
+    try:
+        conn = get_db()
+        now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        user = session.get("username", "system")
+        conn.execute("INSERT INTO audit_log (action,username,detail,ts) VALUES (?,?,?,?)",
+                     (action, user, detail, now))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+
+@app.route("/api/audit")
+@login_required
+def api_audit():
+    """Return audit log entries."""
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 100").fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+# ---------------------------------------------------------------------------
+# Scan existing records (run once at startup to catch up)
+# ---------------------------------------------------------------------------
+def _scan_existing():
+    """Rescan all existing records for threats (clears old alerts first)."""
+    conn = get_db()
+    # Clear old alerts and rescan everything with current rules
+    conn.execute("DELETE FROM alerts")
+    conn.commit()
+    rows = conn.execute("SELECT * FROM records ORDER BY id").fetchall()
+    conn.close()
+    scanned = 0
+    for r in rows:
+        try:
+            _process_alerts(dict(r), r["id"])
+            scanned += 1
+        except Exception:
+            pass
+    if scanned:
+        print(f"[SentinelEngine] Scanned {scanned} existing records for threats")
+
+
+if __name__ == "__main__":
+    init_db()
+    _scan_existing()
+    print(f"[LabMonitor] dashboard on http://{HOST}:{PORT}  (db: {DB_PATH})")
+    print(f"[SentinelEngine] Detection engine active — monitoring for policy violations")
+    print(f"[SentinelEngine] Approved Telegram contacts: {', '.join(c for c in APPROVED_CONTACTS if c.startswith('@'))}")
+    app.run(host=HOST, port=PORT, threaded=True)
