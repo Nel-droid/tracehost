@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520" role="img" aria-label="tracehost architecture: agents on endpoints upload JSONL batches over HTTP to the Sentinel server, which stores them in SQLite and serves a Flask dashboard.">
+  <defs>
+    <style>
+      .bg { fill: #0a0b0d; }
+      .panel { fill: #15161a; stroke: #2a2c33; stroke-width: 1; }
+      .accent { fill: #a78bfa; }
+      .accent-stroke { stroke: #a78bfa; stroke-width: 1.5; fill: none; }
+      .dim { fill: #8a8781; }
+      .ink { fill: #e8e6e3; }
+      .red { fill: #d73a2c; }
+      .mono { font-family: 'JetBrains Mono', 'Fira Code', 'Menlo', monospace; }
+      .sans { font-family: 'IBM Plex Sans', 'Inter', system-ui, sans-serif; }
+      .serif { font-family: 'Fraunces', Georgia, serif; }
+      .flow { stroke: #a78bfa; stroke-width: 2; fill: none; stroke-dasharray: 6 4; opacity: 0.8; }
+      .flow-solid { stroke: #a78bfa; stroke-width: 2; fill: none; opacity: 0.9; }
+      .lbl { font-family: 'JetBrains Mono', monospace; font-size: 11px; fill: #a78bfa; letter-spacing: 1px; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#a78bfa"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" width="1200" height="520"/>
+
+  <!-- title strip -->
+  <text x="60" y="48" class="mono dim" font-size="13" letter-spacing="2">tracehost / ARCHITECTURE</text>
+  <line x1="60" y1="64" x2="1140" y2="64" stroke="#2a2a2a" stroke-width="1"/>
+  <text x="60" y="110" class="serif ink" font-size="34" font-style="italic">Agent → Server → Dashboard</text>
+  <text x="60" y="138" class="sans dim" font-size="14">One ingest endpoint. One SQLite file. One operator view.</text>
+
+  <!-- ENDPOINTS column -->
+  <text x="100" y="200" class="mono accent" font-size="11" letter-spacing="2">ENDPOINTS</text>
+
+  <!-- 3 endpoint boxes -->
+  <g>
+    <rect class="panel" x="80" y="220" width="220" height="60" rx="4"/>
+    <text x="100" y="246" class="mono ink" font-size="14">WKS-OPS-14</text>
+    <text x="100" y="266" class="mono dim" font-size="11">agent.py · pynput · psutil</text>
+  </g>
+  <g>
+    <rect class="panel" x="80" y="296" width="220" height="60" rx="4"/>
+    <text x="100" y="322" class="mono ink" font-size="14">LAB-RED-02</text>
+    <text x="100" y="342" class="mono dim" font-size="11">agent.py · pynput · psutil</text>
+  </g>
+  <g>
+    <rect class="panel" x="80" y="372" width="220" height="60" rx="4"/>
+    <text x="100" y="398" class="mono ink" font-size="14">WKS-FIN-21</text>
+    <text x="100" y="418" class="mono dim" font-size="11">agent.py · pynput · psutil</text>
+  </g>
+
+  <!-- INGEST flow label -->
+  <text x="350" y="282" class="lbl">POST /ingest</text>
+  <text x="350" y="298" class="mono dim" font-size="10">X-Token · JSONL batch</text>
+
+  <!-- flow arrows from endpoints to server -->
+  <path d="M 300 250 Q 420 300 500 320" class="flow" marker-end="url(#arrow)"/>
+  <path d="M 300 326 L 500 326" class="flow" marker-end="url(#arrow)"/>
+  <path d="M 300 402 Q 420 350 500 332" class="flow" marker-end="url(#arrow)"/>
+
+  <!-- SERVER column -->
+  <text x="550" y="200" class="mono accent" font-size="11" letter-spacing="2">COLLECTION SERVER</text>
+  <g>
+    <rect class="panel" x="520" y="220" width="280" height="200" rx="4" stroke="#a78bfa" stroke-width="1.5"/>
+    <text x="540" y="252" class="serif ink" font-size="22" font-style="italic">Sentinel</text>
+    <text x="540" y="274" class="mono dim" font-size="11">single-file Flask + SQLite</text>
+    <line x1="540" y1="290" x2="780" y2="290" stroke="#2a2a2a"/>
+    <text x="540" y="312" class="mono ink" font-size="12">POST /ingest</text>
+    <text x="540" y="332" class="mono ink" font-size="12">GET  /api/records</text>
+    <text x="540" y="352" class="mono ink" font-size="12">GET  /api/alerts</text>
+    <text x="540" y="372" class="mono ink" font-size="12">GET  /api/stats</text>
+    <text x="540" y="398" class="mono red" font-size="11">● alert engine</text>
+    <text x="640" y="398" class="mono dim" font-size="11">capture.db</text>
+  </g>
+
+  <!-- API flow -->
+  <text x="840" y="282" class="lbl">GET /api/*</text>
+  <text x="840" y="298" class="mono dim" font-size="10">session · filter · page</text>
+  <path d="M 800 320 L 950 320" class="flow-solid" marker-end="url(#arrow)"/>
+  <path d="M 950 332 L 800 332" class="flow-solid" marker-end="url(#arrow)" opacity="0.6"/>
+
+  <!-- OPERATOR column -->
+  <text x="990" y="200" class="mono accent" font-size="11" letter-spacing="2">OPERATOR</text>
+  <g>
+    <rect class="panel" x="960" y="220" width="180" height="200" rx="4"/>
+    <text x="980" y="252" class="serif ink" font-size="20" font-style="italic">Dashboard</text>
+    <text x="980" y="274" class="mono dim" font-size="11">Jinja2 SPA</text>
+    <line x1="980" y1="290" x2="1120" y2="290" stroke="#2a2a2a"/>
+    <text x="980" y="312" class="mono ink" font-size="11">per-device view</text>
+    <text x="980" y="330" class="mono ink" font-size="11">alert center</text>
+    <text x="980" y="348" class="mono ink" font-size="11">clipboard log</text>
+    <text x="980" y="366" class="mono ink" font-size="11">audit log</text>
+    <text x="980" y="398" class="mono accent" font-size="11">● live polling</text>
+  </g>
+
+  <!-- footer notes -->
+  <line x1="60" y1="460" x2="1140" y2="460" stroke="#2a2a2a"/>
+  <text x="60" y="488" class="mono dim" font-size="11">All traffic HTTP on a trusted LAN · all data stays on the collection host · no third-party service</text>
+</svg>
