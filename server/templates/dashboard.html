@@ -459,6 +459,22 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 .audit-row .a-det{flex:1;color:var(--muted);min-width:0;word-break:break-word}
 /* alert notification bell animation */
 @keyframes bellShake{0%,100%{transform:rotate(0)}10%,30%,50%{transform:rotate(-8deg)}20%,40%{transform:rotate(8deg)}60%{transform:rotate(0)}}
+/* === LIVE ACTIVITY FEED === */
+.live-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ok);margin:0 4px 1px 2px;vertical-align:middle;animation:livePulse 1.6s ease-in-out infinite}
+@keyframes livePulse{0%,100%{box-shadow:0 0 0 0 rgba(52,211,153,.55);opacity:1}70%{box-shadow:0 0 0 7px rgba(52,211,153,0);opacity:.7}}
+.feed-row{display:grid;grid-template-columns:28px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--ln);animation:feedIn .35s ease both}
+.feed-row:last-child{border-bottom:0}
+@keyframes feedIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+.feed-ico{width:28px;height:28px;border-radius:7px;display:flex;align-items:center;justify-content:center}
+.feed-ico svg{width:14px;height:14px}
+.feed-row.feed-key .feed-ico{background:var(--acW);color:var(--ac)}
+.feed-row.feed-clip .feed-ico{background:rgba(167,139,250,.12);color:var(--vio)}
+.feed-meta{font-size:11px;color:var(--faint);letter-spacing:.02em;margin-bottom:3px}
+.feed-meta b{color:var(--ink);font-weight:600}
+.feed-app{color:var(--muted);font-weight:500}
+.feed-ago{color:var(--faint);font-variant-numeric:tabular-nums}
+.feed-text{font-family:'JetBrains Mono','SF Mono',Menlo,monospace;font-size:12px;color:var(--ink);background:var(--sf2);padding:6px 10px;border-radius:6px;border-left:2px solid var(--ac);word-break:break-word;line-height:1.4;max-height:3.6em;overflow:hidden}
+.feed-row.feed-clip .feed-text{border-left-color:var(--vio)}
 /* === NETWORK TOPOLOGY === */
 .topo-svg{width:100%;height:auto;overflow:visible}
 .topo-node{cursor:pointer;transition:all .15s}
@@ -509,9 +525,15 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <!-- 3+2 tiles -->
 <div class="tiles"><div class="tile c1 skel"><div class="tic" style="background:var(--acW);color:var(--ac)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div><div class="k">Keystrokes</div><div class="v" id="tk">-</div><div class="d" id="tkd">records</div><div class="spark" id="spk"></div></div><div class="tile c2 skel"><div class="tic" style="background:rgba(167,139,250,.1);color:var(--vio)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></div><div class="k">Clipboard</div><div class="v" id="tcl">-</div><div class="d">copy/paste events</div><div class="spark" id="spcl"></div></div><div class="tile c3 skel"><div class="tic" style="background:var(--okW);color:var(--ok)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div><div class="k">Devices Online</div><div class="v" id="ton">-</div><div class="d" id="tond">enrolled</div></div></div>
 <div class="tiles2"><div class="tile c4 skel"><div class="tic" style="background:var(--warnW);color:var(--warn)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg></div><div class="k">Activity Today</div><div class="v" id="ttd">-</div><div class="d"><span id="ttr" class="trend flat">-</span> vs yesterday</div></div><div class="tile c5 skel" style="--err:#fb7185" id="tcred"><div class="tic" style="background:var(--errW);color:var(--err)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div><div class="k">Credentials Found</div><div class="v" id="tcredv">-</div><div class="d" id="tcredd">passwords &amp; keys detected</div></div></div>
-<!-- NETWORK TOPOLOGY -->
-<div class="sec"><span class="h">Network Topology</span><span class="ln"></span><span class="meta">live device status</span></div>
-<div class="card" style="margin-bottom:22px;padding:20px;animation:fadeUp .4s ease both"><div id="topo" style="width:100%;min-height:120px"></div></div>
+<!-- LIVE FEED + TOPOLOGY STRIP -->
+<div class="sec"><span class="h">Live Activity</span><span class="ln"></span><span class="meta" id="feed-meta">last 10 min &middot; <span class="live-dot"></span> streaming</span></div>
+<div class="card" style="margin-bottom:22px;padding:0;animation:fadeUp .4s ease both;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:0">
+  <div id="feed-list" style="padding:14px 18px;max-height:280px;overflow-y:auto"><div class="chempty" style="padding:48px 0;text-align:center">Waiting for activity&hellip;</div></div>
+  <div style="border-left:1px solid var(--ln);padding:14px 16px;background:var(--sf2);display:flex;flex-direction:column;gap:12px">
+    <div style="font-size:10px;font-weight:700;color:var(--faint);letter-spacing:2px">NETWORK</div>
+    <div id="topo" style="width:100%;min-height:120px;flex:1"></div>
+  </div>
+</div>
 
 <!-- DEVICES with RISK SCORES -->
 <div class="sec"><span class="h">Devices</span><span class="ln"></span><span class="ssum" id="ssum"></span></div>
@@ -1243,7 +1265,26 @@ document.addEventListener('keydown',e=>{
     const p=map[e.key.toLowerCase()];if(p){e.preventDefault();switchPanel(p);toast('\u2192 '+p.charAt(0).toUpperCase()+p.slice(1),'info',1000)}
   }
 });
-restoreFilters();refresh(true);setInterval(()=>pollAg().catch(()=>{}),5000);setInterval(()=>refresh(false),12000);
+/* Live event feed — polls /api/recent-events every 4s, renders newest-first */
+function feedIcon(type){return type==='clipboard'
+  ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>'
+  : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg>';}
+function feedApp(proc){if(!proc)return'';const n=proc.replace(/\.exe$/i,'');return n.charAt(0).toUpperCase()+n.slice(1);}
+async function pollFeed(){
+  try{
+    const d=await api('/api/recent-events?limit=15&minutes=10');if(!d)return;
+    const el=document.getElementById('feed-list');if(!el)return;
+    const evs=d.events||[];
+    if(!evs.length){el.innerHTML='<div class="chempty" style="padding:48px 0;text-align:center">Waiting for activity&hellip;</div>';return}
+    el.innerHTML=evs.map(e=>{
+      const tcls=e.type==='clipboard'?'feed-clip':'feed-key';
+      return `<div class="feed-row ${tcls}"><div class="feed-ico">${feedIcon(e.type)}</div>
+        <div class="feed-body"><div class="feed-meta"><b>${esc(e.machine||'?')}</b> &middot; ${esc(e.user||'')} &middot; <span class="feed-app">${esc(feedApp(e.process))}</span> &middot; <span class="feed-ago">${ago(e.ts)}</span></div>
+        <div class="feed-text">${esc(e.preview||'')}</div></div></div>`;
+    }).join('');
+  }catch(e){}
+}
+restoreFilters();refresh(true);pollFeed();setInterval(()=>pollAg().catch(()=>{}),5000);setInterval(()=>refresh(false),12000);setInterval(()=>pollFeed().catch(()=>{}),4000);
 </script>
 </body>
 </html>

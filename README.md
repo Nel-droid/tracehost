@@ -110,6 +110,52 @@ To auto-start at every logon (per user, no admin required):
 powershell -ExecutionPolicy Bypass -File install_autostart.ps1 -Server http://<server-ip>:8000
 ```
 
+## Changing the admin password
+
+The default `admin` / `change-me-now` is a bootstrap value — change it **before**
+the server reaches any network another person can touch.
+
+The dashboard reads its user table from the `KL_LOCAL_USERS` environment
+variable (JSON array). Set it in whichever shell you start the server in:
+
+**PowerShell (per-session):**
+```powershell
+$env:KL_LOCAL_USERS = '[{"username":"admin","password":"YOUR-NEW-PASSWORD","role":"admin"}]'
+python server.py
+```
+
+**PowerShell (persist for your user):**
+```powershell
+[Environment]::SetEnvironmentVariable(
+  'KL_LOCAL_USERS',
+  '[{"username":"admin","password":"YOUR-NEW-PASSWORD","role":"admin"}]',
+  'User'
+)
+# open a new PowerShell window after setting — the running shell keeps the old value
+```
+
+**bash / zsh (per-session):**
+```bash
+export KL_LOCAL_USERS='[{"username":"admin","password":"YOUR-NEW-PASSWORD","role":"admin"}]'
+python server.py
+```
+
+**Multiple users:** add more objects to the array. `role` is either `admin`
+(full UI, can purge) or `viewer` (read-only).
+
+```json
+[
+  {"username":"admin",   "password":"...", "role":"admin"},
+  {"username":"analyst", "password":"...", "role":"viewer"}
+]
+```
+
+> Do not commit real credentials to a fork of this repository. The default in
+> `server/server.py` is a placeholder — the env var overrides it at startup.
+
+For an existing AD / LDAP setup, skip `KL_LOCAL_USERS` and set
+`KL_AUTH_MODE=ad` plus `KL_AD_SERVER` and `KL_AD_DOMAIN` (see table below).
+
 ## Configuration
 
 All settings are environment variables (or CLI flags on the agent).

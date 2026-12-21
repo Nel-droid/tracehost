@@ -610,6 +610,47 @@ def api_stats():
                     "machines": machines, "last_seen": last})
 
 
+@app.route("/api/recent-events")
+@login_required
+def api_recent_events():
+    """
+    Latest activity across every machine for the live event feed. Returns the
+    newest N records newer than `since` (default: last 10 minutes). Short
+    payloads only — enough for a "who just did what" strip, not for review.
+    """
+    limit = min(int(request.args.get("limit", 15)), 100)
+    minutes = min(int(request.args.get("minutes", 10)), 1440)
+    cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT id, type, machine, user, window_title, process, text, ts_end
+           FROM records
+           WHERE type IN ('keys','clipboard')
+             AND ts_end >= ?
+             AND text IS NOT NULL AND text != ''
+           ORDER BY ts_end DESC, id DESC
+           LIMIT ?""",
+        (cutoff, limit),
+    ).fetchall()
+    conn.close()
+    events = []
+    for r in rows:
+        txt = (r["text"] or "").strip()
+        if len(txt) > 120:
+            txt = txt[:117] + "..."
+        events.append({
+            "id": r["id"],
+            "type": r["type"],
+            "machine": r["machine"],
+            "user": r["user"],
+            "process": r["process"],
+            "window_title": r["window_title"],
+            "preview": txt,
+            "ts": r["ts_end"],
+        })
+    return jsonify({"events": events, "window_minutes": minutes})
+
+
 def _build_filters(args, default_types="keys,clipboard"):
     """Shared WHERE-clause builder for records / analytics / export."""
     machine = args.get("machine", "")
@@ -1432,16 +1473,35 @@ def alert_stats():
     crit = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='critical' AND acknowledged=0").fetchone()["c"]
     high = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='high' AND acknowledged=0").fetchone()["c"]
     med = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='medium' AND acknowledged=0").fetchone()["c"]
-    # Risk per device
+    # Risk per device — alerts dominate, recent raw activity adds a floor so an
+    # active device never shows RISK 0 while it's still generating telemetry.
     devices = {}
     rows = conn.execute("SELECT machine, severity, COUNT(*) c FROM alerts WHERE acknowledged=0 GROUP BY machine, severity").fetchall()
     for r in rows:
         m = r["machine"]
         if m not in devices:
-            devices[m] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "score": 0}
+            devices[m] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "score": 0, "activity": 0}
         devices[m][r["severity"]] = r["c"]
+    # Hour-window activity volume per machine, counted from all live devices
+    cutoff = (datetime.datetime.now() - datetime.timedelta(hours=1)).isoformat(timespec="seconds")
+    act_rows = conn.execute(
+        """SELECT machine,
+                  SUM(CASE WHEN type='keys' THEN 1 ELSE 0 END) k,
+                  SUM(CASE WHEN type='clipboard' THEN 1 ELSE 0 END) c
+           FROM records
+           WHERE machine IS NOT NULL AND machine != '' AND ts_end >= ?
+           GROUP BY machine""",
+        (cutoff,),
+    ).fetchall()
+    for r in act_rows:
+        m = r["machine"]
+        if m not in devices:
+            devices[m] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "score": 0, "activity": 0}
+        # bounded contribution: keystrokes are coarse (~1 record per paused line),
+        # clipboard is rarer — weight accordingly, cap at 20 pts so alerts dominate
+        devices[m]["activity"] = min(20, (r["k"] or 0) // 5 + (r["c"] or 0) * 2)
     for m, d in devices.items():
-        d["score"] = min(100, d["critical"] * 30 + d["high"] * 15 + d["medium"] * 5)
+        d["score"] = min(100, d["critical"] * 30 + d["high"] * 15 + d["medium"] * 5 + d.get("activity", 0))
     conn.close()
     return jsonify({
         "total": total, "unacknowledged": unack,
