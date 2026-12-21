@@ -107,10 +107,12 @@ AUTH_MODE    = os.environ.get("KL_AUTH_MODE", "local")
 AD_SERVER    = os.environ.get("KL_AD_SERVER", "ldap.example.local")
 AD_DOMAIN    = os.environ.get("KL_AD_DOMAIN", "example.local")
 AD_BASE_DN   = os.environ.get("KL_AD_BASE_DN", "")  # auto-derived from domain if empty
-# Local fallback credentials (used when AUTH_MODE=local or AD is unreachable)
-# IMPORTANT: change this default password before deploying anywhere.
+# Local fallback credentials (used when AUTH_MODE=local or AD is unreachable).
+# This is a PLACEHOLDER only — the hash below is for the throwaway password
+# "change-me-now". Override it via KL_LOCAL_USERS (see README) before the server
+# reaches any network another person can touch. Never commit a real password here.
 LOCAL_USERS  = json.loads(os.environ.get("KL_LOCAL_USERS",
-    '[{"username":"admin","password":"scrypt:2fcbc47dfa20ed33721b9a3830a2295c:8a867181c781765def0e7e7de6f0c0e37b7eb45e8d33dd92c7d5a1cb897c05e8","role":"admin"}]'))
+    '[{"username":"admin","password":"scrypt:c0588a33f5ff9fdec1bace53a7e19ef9:5d75c9948e058c5f6a9f34385e853cf13fa3edace63b244bd29a20d7d06e9c6a","role":"admin"}]'))
 
 # --- Security Intelligence Engine ---
 # Telegram handles authorized to share credentials
