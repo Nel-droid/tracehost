@@ -23,6 +23,7 @@ Run:  python server.py        (listens on 0.0.0.0:8000)
 """
 
 import os
+import sys
 import csv
 import json
 import re
@@ -31,11 +32,16 @@ import datetime
 from datetime import timedelta
 import io
 import hashlib
+import hmac
+import base64
 import secrets
 import time
+import threading
+import urllib.request
+import urllib.error
 from collections import defaultdict
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, Response, session, redirect, url_for
+from flask import Flask, request, jsonify, render_template, Response, session, redirect, url_for, g
 
 # ---------------------------------------------------------------------------
 # Rate limiter  (per-IP + per-username, in-memory)
@@ -298,12 +304,16 @@ def _scan_record(record):
     return alerts
 
 
-def _process_alerts(record, record_id):
-    """Run detection engine on a record and store any alerts."""
+def _process_alerts(record, record_id, org_id, fire_webhooks=True):
+    """Run detection engine on a record and store any alerts.
+
+    fire_webhooks=False is used by the startup rescan so a restart doesn't
+    re-deliver the entire alert history to configured endpoints.
+    """
     alerts = _scan_record(record)
     # Also evaluate custom policies from the DB
     try:
-        policies = _load_policies()
+        policies = _load_policies(org_id)
         alerts.extend(_eval_policies(record, policies))
     except Exception:
         pass
@@ -313,15 +323,122 @@ def _process_alerts(record, record_id):
     now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     for a in alerts:
         conn.execute(
-            "INSERT INTO alerts (severity,category,title,detail,machine,user,record_id,created_at) VALUES (?,?,?,?,?,?,?,?)",
-            (a["severity"], a["category"], a["title"], a["detail"],
+            "INSERT INTO alerts (org_id,severity,category,title,detail,machine,user,record_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (org_id, a["severity"], a["category"], a["title"], a["detail"],
              record.get("machine",""), record.get("user",""), record_id, now))
     conn.commit()
     conn.close()
+    if fire_webhooks:
+        try:
+            enriched = [dict(a, machine=record.get("machine", ""), user=record.get("user", ""))
+                        for a in alerts]
+            _fire_webhooks(org_id, enriched)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Integrations: outbound webhook delivery
+# ---------------------------------------------------------------------------
+_SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+
+
+def _deliver_webhook(url, secret, payload_bytes, webhook_id):
+    """POST a payload to one webhook URL and record the outcome. Runs in a thread."""
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "tracehost-webhook/1.0",
+    }
+    if secret:
+        sig = hmac.new(secret.encode(), payload_bytes, hashlib.sha256).hexdigest()
+        headers["X-Tracehost-Signature"] = f"sha256={sig}"
+    status = "error"
+    try:
+        req = urllib.request.Request(url, data=payload_bytes, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            status = str(resp.status)
+    except urllib.error.HTTPError as e:
+        status = str(e.code)
+    except Exception as e:
+        status = f"error: {type(e).__name__}"
+    try:
+        conn = get_db()
+        conn.execute(
+            "UPDATE webhooks SET last_status=?, last_fired_at=? WHERE id=?",
+            (status, datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"), webhook_id))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    return status
+
+
+def _fire_webhooks(org_id, alerts):
+    """Deliver the given alerts to every enabled webhook for an org that meets
+    its minimum-severity threshold. Delivery happens on background threads so
+    the ingest request is never blocked by a slow or unreachable endpoint."""
+    try:
+        conn = get_db()
+        hooks = conn.execute(
+            "SELECT * FROM webhooks WHERE org_id=? AND enabled=1", (org_id,)).fetchall()
+        conn.close()
+    except Exception:
+        return
+    for h in hooks:
+        min_rank = _SEVERITY_RANK.get(h["min_severity"], 0)
+        matching = [a for a in alerts
+                    if _SEVERITY_RANK.get(a.get("severity", "low"), 0) >= min_rank]
+        if not matching:
+            continue
+        payload = json.dumps({
+            "source": "tracehost",
+            "org_id": org_id,
+            "delivered_at": datetime.datetime.utcnow().isoformat() + "Z",
+            "alert_count": len(matching),
+            "alerts": matching,
+        }).encode()
+        threading.Thread(
+            target=_deliver_webhook,
+            args=(h["url"], h["secret"] or "", payload, h["id"]),
+            daemon=True,
+        ).start()
+
+
+def _resolve_secret_key():
+    """Return a stable session secret.
+
+    Priority: KL_SECRET_KEY env var → a persisted .secret_key file next to the
+    DB → a freshly generated one that is persisted. A stable key matters in
+    production: a random key per process would invalidate every session on
+    restart and would differ between worker threads/processes.
+    """
+    env = os.environ.get("KL_SECRET_KEY")
+    if env:
+        return env
+    key_path = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), ".secret_key")
+    try:
+        if os.path.exists(key_path):
+            existing = open(key_path, encoding="utf-8").read().strip()
+            if existing:
+                return existing
+        generated = secrets.token_hex(32)
+        with open(key_path, "w", encoding="utf-8") as fh:
+            fh.write(generated)
+        try:
+            os.chmod(key_path, 0o600)
+        except OSError:
+            pass
+        print(f"[config] No KL_SECRET_KEY set — generated and persisted one at {key_path}. "
+              f"Set KL_SECRET_KEY explicitly in production.")
+        return generated
+    except OSError:
+        # Last resort: ephemeral key (sessions won't survive restart)
+        return secrets.token_hex(32)
 
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("KL_SECRET_KEY", secrets.token_hex(32))
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.secret_key = _resolve_secret_key()
 app.permanent_session_lifetime = timedelta(hours=12)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -335,15 +452,49 @@ if os.environ.get("KL_SECURE_COOKIES", "").lower() in ("1", "true", "yes"):
 # Database
 # ---------------------------------------------------------------------------
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    # timeout + busy_timeout let concurrent writers wait instead of failing
+    # immediately under the WSGI server's thread pool. WAL journaling (set once
+    # in init_db) lets readers run while a writer holds the lock.
+    conn = sqlite3.connect(DB_PATH, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
+
+def _add_column_if_missing(conn, table, column, coldef):
+    """SQLite has no 'ADD COLUMN IF NOT EXISTS'; check pragma first."""
+    cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coldef}")
+
 
 def init_db():
     conn = get_db()
+    # Persistent WAL journaling: better read/write concurrency for the WSGI
+    # server. It's a database-level setting, so setting it once here is enough.
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.OperationalError:
+        pass
+    # --- Organizations (tenants) ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS orgs (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            name           TEXT NOT NULL,
+            slug           TEXT NOT NULL UNIQUE,
+            active         INTEGER DEFAULT 1,
+            retention_days INTEGER DEFAULT 0,
+            created_at     TEXT
+        )
+    """)
+    _add_column_if_missing(conn, "orgs", "retention_days", "INTEGER DEFAULT 0")
+    if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
+        conn.execute(
+            "INSERT INTO orgs (id,name,slug,active,created_at) VALUES (1,'Default Org','default',1,?)",
+            (datetime.datetime.now().isoformat(timespec="seconds"),))
     conn.execute("""
         CREATE TABLE IF NOT EXISTS records (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id       INTEGER NOT NULL DEFAULT 1,
             type         TEXT,
             machine      TEXT,
             user         TEXT,
@@ -356,6 +507,8 @@ def init_db():
             received_at  TEXT
         )
     """)
+    _add_column_if_missing(conn, "records", "org_id", "INTEGER NOT NULL DEFAULT 1")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_records_org ON records(org_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_machine ON records(machine)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_user ON records(user)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_ts ON records(ts_end)")
@@ -363,6 +516,7 @@ def init_db():
     conn.execute("""
         CREATE TABLE IF NOT EXISTS alerts (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id       INTEGER NOT NULL DEFAULT 1,
             severity     TEXT,
             category     TEXT,
             title        TEXT,
@@ -374,11 +528,14 @@ def init_db():
             created_at   TEXT
         )
     """)
+    _add_column_if_missing(conn, "alerts", "org_id", "INTEGER NOT NULL DEFAULT 1")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_org ON alerts(org_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(created_at)")
     # --- Enrolled agents table ---
     conn.execute("""
         CREATE TABLE IF NOT EXISTS agents (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id       INTEGER NOT NULL DEFAULT 1,
             machine      TEXT NOT NULL,
             token        TEXT NOT NULL UNIQUE,
             label        TEXT DEFAULT '',
@@ -387,11 +544,14 @@ def init_db():
             active       INTEGER DEFAULT 1
         )
     """)
+    _add_column_if_missing(conn, "agents", "org_id", "INTEGER NOT NULL DEFAULT 1")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_agents_token ON agents(token)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agents_org ON agents(org_id)")
     # --- Policies table ---
     conn.execute("""
         CREATE TABLE IF NOT EXISTS policies (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id       INTEGER NOT NULL DEFAULT 1,
             name         TEXT NOT NULL,
             enabled      INTEGER DEFAULT 1,
             match_field  TEXT DEFAULT 'text',
@@ -404,57 +564,163 @@ def init_db():
             updated_at   TEXT
         )
     """)
-    # Seed default policies if table is empty
-    if conn.execute("SELECT COUNT(*) FROM policies").fetchone()[0] == 0:
-        now = datetime.datetime.now().isoformat(timespec="seconds")
-        defaults = [
-            ("Credit Card Numbers", "text",
-             r"\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b",
-             "critical", "dlp_credit_card", "Credit card number detected",
-             "Detects Visa, Mastercard, Amex, Discover card numbers in typed or pasted text"),
-            ("Social Security Numbers", "text",
-             r"\b\d{3}-\d{2}-\d{4}\b",
-             "critical", "dlp_ssn", "SSN pattern detected",
-             "Detects US Social Security Number patterns (XXX-XX-XXXX)"),
-            ("AWS Access Keys", "text",
-             r"\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}\b",
-             "critical", "dlp_api_key", "AWS access key detected",
-             "Detects AWS IAM access key IDs in typed or pasted content"),
-            ("Private Key Files", "text",
-             r"-----BEGIN\s(?:RSA\s)?PRIVATE\sKEY-----",
-             "critical", "dlp_private_key", "Private key content detected",
-             "Detects PEM-encoded private key content being typed or pasted"),
-            ("Bulk Data Copy", "text",
-             r"(?:SELECT\s.+FROM|INSERT\s+INTO|DELETE\s+FROM|DROP\s+TABLE)",
-             "high", "data_exfil", "SQL query detected",
-             "Detects SQL statements being typed, possibly indicating data extraction"),
-            ("Resume / Job Sites", "window_title",
-             r"(?i)\b(indeed|glassdoor|linkedin.*/jobs|monster\.com|resume|curriculum.vitae|job.application)\b",
-             "medium", "policy_violation", "Job search activity detected",
-             "Detects browsing of job search sites or resume editing"),
-            ("Unauthorized Cloud Storage", "window_title",
-             r"(?i)\b(wetransfer|mega\.nz|mediafire|zippyshare|gofile|anonfiles)\b",
-             "high", "data_exfil", "Unauthorized file sharing site",
-             "Detects use of unauthorized cloud storage or file sharing services"),
-            ("After-Hours Remote Access", "process",
-             r"(?i)\b(anydesk|teamviewer|rustdesk|parsec|vnc)\b",
-             "medium", "remote_access", "Remote access tool detected",
-             "Detects remote desktop applications running on the endpoint"),
-        ]
-        for name, field, pattern, sev, cat, title, desc in defaults:
-            conn.execute(
-                "INSERT INTO policies (name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,1,?,?,?,?,?,?,?,?)",
-                (name, field, pattern, sev, cat, title, desc, now, now))
+    _add_column_if_missing(conn, "policies", "org_id", "INTEGER NOT NULL DEFAULT 1")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_policies_org ON policies(org_id)")
+    # Seed default policies for org 1 if it has none yet
+    if conn.execute("SELECT COUNT(*) FROM policies WHERE org_id=1").fetchone()[0] == 0:
+        seed_default_policies(conn, 1)
     # --- Audit log table ---
     conn.execute("""
         CREATE TABLE IF NOT EXISTS audit_log (
             id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id    INTEGER NOT NULL DEFAULT 1,
             action    TEXT,
             username  TEXT,
             detail    TEXT,
             ts        TEXT
         )
     """)
+    _add_column_if_missing(conn, "audit_log", "org_id", "INTEGER NOT NULL DEFAULT 1")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_org ON audit_log(org_id)")
+    # --- Users table (RBAC) ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id       INTEGER NOT NULL DEFAULT 1,
+            username     TEXT NOT NULL UNIQUE,
+            password     TEXT NOT NULL,
+            role         TEXT NOT NULL DEFAULT 'viewer',
+            display_name TEXT DEFAULT '',
+            active       INTEGER DEFAULT 1,
+            created_at   TEXT,
+            updated_at   TEXT
+        )
+    """)
+    _add_column_if_missing(conn, "users", "org_id", "INTEGER NOT NULL DEFAULT 1")
+    _add_column_if_missing(conn, "users", "totp_secret", "TEXT")
+    _add_column_if_missing(conn, "users", "totp_enabled", "INTEGER NOT NULL DEFAULT 0")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_users_org ON users(org_id)")
+    # Seed from KL_LOCAL_USERS on first run (migrates the env-var based accounts into the DB)
+    if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        for u in LOCAL_USERS:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (org_id,username,password,role,display_name,active,created_at,updated_at) VALUES (1,?,?,?,?,1,?,?)",
+                (u["username"], u["password"], u.get("role", "admin"), u.get("display_name", ""), now, now))
+    # --- Device aliases (friendly display names, independent of the real hostname) ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS device_aliases (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id       INTEGER NOT NULL DEFAULT 1,
+            machine      TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            updated_at   TEXT
+        )
+    """)
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_device_alias_org_machine ON device_aliases(org_id, machine)")
+    # --- Webhooks (outbound alert delivery to external systems) ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS webhooks (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id        INTEGER NOT NULL DEFAULT 1,
+            url           TEXT NOT NULL,
+            secret        TEXT DEFAULT '',
+            enabled       INTEGER DEFAULT 1,
+            min_severity  TEXT DEFAULT 'low',
+            created_at    TEXT,
+            last_status   TEXT DEFAULT '',
+            last_fired_at TEXT
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_webhooks_org ON webhooks(org_id)")
+    # --- API keys (read-only SIEM pull access, scoped per org) ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS api_keys (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id       INTEGER NOT NULL DEFAULT 1,
+            name         TEXT NOT NULL,
+            key_hash     TEXT NOT NULL,
+            prefix       TEXT NOT NULL,
+            scope        TEXT DEFAULT 'read',
+            enabled      INTEGER DEFAULT 1,
+            created_at   TEXT,
+            last_used_at TEXT
+        )
+    """)
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_api_keys_org ON api_keys(org_id)")
+    conn.commit()
+    conn.close()
+
+
+DEFAULT_POLICIES = [
+    ("Credit Card Numbers", "text",
+     r"\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b",
+     "critical", "dlp_credit_card", "Credit card number detected",
+     "Detects Visa, Mastercard, Amex, Discover card numbers in typed or pasted text"),
+    ("Social Security Numbers", "text",
+     r"\b\d{3}-\d{2}-\d{4}\b",
+     "critical", "dlp_ssn", "SSN pattern detected",
+     "Detects US Social Security Number patterns (XXX-XX-XXXX)"),
+    ("AWS Access Keys", "text",
+     r"\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}\b",
+     "critical", "dlp_api_key", "AWS access key detected",
+     "Detects AWS IAM access key IDs in typed or pasted content"),
+    ("Private Key Files", "text",
+     r"-----BEGIN\s(?:RSA\s)?PRIVATE\sKEY-----",
+     "critical", "dlp_private_key", "Private key content detected",
+     "Detects PEM-encoded private key content being typed or pasted"),
+    ("Bulk Data Copy", "text",
+     r"(?:SELECT\s.+FROM|INSERT\s+INTO|DELETE\s+FROM|DROP\s+TABLE)",
+     "high", "data_exfil", "SQL query detected",
+     "Detects SQL statements being typed, possibly indicating data extraction"),
+    ("Resume / Job Sites", "window_title",
+     r"(?i)\b(indeed|glassdoor|linkedin.*/jobs|monster\.com|resume|curriculum.vitae|job.application)\b",
+     "medium", "policy_violation", "Job search activity detected",
+     "Detects browsing of job search sites or resume editing"),
+    ("Unauthorized Cloud Storage", "window_title",
+     r"(?i)\b(wetransfer|mega\.nz|mediafire|zippyshare|gofile|anonfiles)\b",
+     "high", "data_exfil", "Unauthorized file sharing site",
+     "Detects use of unauthorized cloud storage or file sharing services"),
+    ("After-Hours Remote Access", "process",
+     r"(?i)\b(anydesk|teamviewer|rustdesk|parsec|vnc)\b",
+     "medium", "remote_access", "Remote access tool detected",
+     "Detects remote desktop applications running on the endpoint"),
+]
+
+
+def seed_default_policies(conn, org_id):
+    """Insert the default DLP policy set for a given org."""
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    for name, field, pattern, sev, cat, title, desc in DEFAULT_POLICIES:
+        conn.execute(
+            "INSERT INTO policies (org_id,name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,?,1,?,?,?,?,?,?,?,?)",
+            (org_id, name, field, pattern, sev, cat, title, desc, now, now))
+
+
+def create_org(name, slug):
+    """Provision a new tenant: org row + default policy set. Platform-operator action only."""
+    conn = get_db()
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    cur = conn.execute("INSERT INTO orgs (name,slug,active,created_at) VALUES (?,?,1,?)", (name, slug, now))
+    org_id = cur.lastrowid
+    seed_default_policies(conn, org_id)
+    conn.commit()
+    conn.close()
+    return org_id
+
+
+def create_org_admin(org_id, username, password, display_name=""):
+    """Create the first admin user for a newly provisioned org."""
+    conn = get_db()
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    existing = conn.execute("SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+    if existing:
+        conn.close()
+        raise ValueError(f"username '{username}' already exists")
+    conn.execute(
+        "INSERT INTO users (org_id,username,password,role,display_name,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?)",
+        (org_id, username, _hash_password(password), "admin", display_name, now, now))
     conn.commit()
     conn.close()
 
@@ -508,20 +774,67 @@ def _verify_password(stored, password):
     # Plaintext fallback — log a warning on first use
     return secrets.compare_digest(stored, password)
 
+
+# ---------------------------------------------------------------------------
+# TOTP two-factor authentication (RFC 6238) — stdlib only, no external deps
+# ---------------------------------------------------------------------------
+def _totp_generate_secret():
+    """A random base32 secret suitable for authenticator apps."""
+    return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+
+def _totp_code(secret, for_time=None, step=30, digits=6):
+    """Compute the TOTP code for a base32 secret at a given time (default: now)."""
+    if for_time is None:
+        for_time = time.time()
+    key = base64.b32decode(secret.upper() + "=" * ((8 - len(secret) % 8) % 8))
+    counter = int(for_time // step)
+    msg = counter.to_bytes(8, "big")
+    h = hmac.new(key, msg, hashlib.sha1).digest()
+    offset = h[-1] & 0x0F
+    code_int = (int.from_bytes(h[offset:offset + 4], "big") & 0x7FFFFFFF) % (10 ** digits)
+    return str(code_int).zfill(digits)
+
+def _totp_verify(secret, code, window=1, step=30):
+    """Check a submitted code against the current time step, allowing +/- `window` steps of drift."""
+    if not code or not re.fullmatch(r"\d{6}", code.strip()):
+        return False
+    code = code.strip()
+    now = time.time()
+    for offset in range(-window, window + 1):
+        if secrets.compare_digest(_totp_code(secret, now + offset * step, step=step), code):
+            return True
+    return False
+
+def _totp_uri(secret, username, issuer="Sentinel Console"):
+    """otpauth:// provisioning URI for authenticator apps (Google Authenticator, Authy, etc.)."""
+    label = f"{issuer}:{username}"
+    return (f"otpauth://totp/{label}?secret={secret}&issuer={issuer}"
+            f"&algorithm=SHA1&digits=6&period=30").replace(" ", "%20")
+
+VALID_ROLES = ("admin", "analyst", "viewer")
+
 def _auth_local(username, password):
-    """Authenticate against local user list."""
-    for u in LOCAL_USERS:
-        if u["username"].lower() == username.lower():
-            if _verify_password(u["password"], password):
-                return True, u.get("role", "user")
-            return False, "Invalid credentials"
-    return False, "Invalid credentials"
+    """Authenticate against the DB-backed users table. Returns (ok, role_or_error, org_id, totp_enabled)."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+    conn.close()
+    if not row or not row["active"]:
+        return False, "Invalid credentials", None, False
+    if _verify_password(row["password"], password):
+        return True, row["role"] or "viewer", row["org_id"] or 1, bool(row["totp_enabled"])
+    return False, "Invalid credentials", None, False
 
 def _check_auth():
     """Check if current request is authenticated."""
     if AUTH_MODE == "none":
         return True
     return session.get("authenticated", False)
+
+
+def current_org_id():
+    """The authenticated user's organization (tenant). Defaults to 1 for AUTH_MODE=none."""
+    return session.get("org_id", 1)
 
 def login_required(f):
     """Decorator for routes that need authentication."""
@@ -535,6 +848,24 @@ def login_required(f):
             return redirect(url_for("login_page"))
         return f(*args, **kwargs)
     return decorated
+
+
+def require_role(*roles):
+    """Decorator for routes that need authentication AND one of the given roles."""
+    def decorator(f):
+        @wraps(f)
+        def decorated(*args, **kwargs):
+            if AUTH_MODE == "none":
+                return f(*args, **kwargs)
+            if not session.get("authenticated"):
+                if request.is_json or request.path.startswith("/api/"):
+                    return jsonify({"error": "unauthorized"}), 401
+                return redirect(url_for("login_page"))
+            if session.get("role") not in roles:
+                return jsonify({"error": "forbidden", "message": "Your role does not have access to this action."}), 403
+            return f(*args, **kwargs)
+        return decorated
+    return decorator
 
 
 def _login_html(error=None, ad_mode=False):
@@ -600,7 +931,7 @@ body{{min-height:100vh;display:flex;align-items:center;justify-content:center;ba
 # Ingest  (from agents)
 # ---------------------------------------------------------------------------
 @app.route("/api/agents/enroll", methods=["POST"])
-@login_required
+@require_role("admin")
 def enroll_agent():
     """Create a new per-agent ingest token. Requires dashboard auth."""
     data = request.get_json(silent=True) or {}
@@ -612,8 +943,8 @@ def enroll_agent():
     now = datetime.datetime.now().isoformat(timespec="seconds")
     conn = get_db()
     conn.execute(
-        "INSERT INTO agents (machine, token, label, enrolled_at, last_seen, active) VALUES (?,?,?,?,?,1)",
-        (machine, token, label, now, now))
+        "INSERT INTO agents (org_id, machine, token, label, enrolled_at, last_seen, active) VALUES (?,?,?,?,?,?,1)",
+        (current_org_id(), machine, token, label, now, now))
     conn.commit()
     conn.close()
     _audit("agent_enroll", f"Enrolled agent '{label or machine}' for machine '{machine}'")
@@ -622,18 +953,20 @@ def enroll_agent():
 @app.route("/api/agents/list")
 @login_required
 def list_agents():
-    """List enrolled agents."""
+    """List enrolled agents for the current org."""
     conn = get_db()
-    rows = conn.execute("SELECT id, machine, label, enrolled_at, last_seen, active FROM agents ORDER BY enrolled_at DESC").fetchall()
+    rows = conn.execute(
+        "SELECT id, machine, label, enrolled_at, last_seen, active FROM agents WHERE org_id=? ORDER BY enrolled_at DESC",
+        (current_org_id(),)).fetchall()
     conn.close()
     return jsonify([dict(r) for r in rows])
 
 @app.route("/api/agents/<int:agent_id>/revoke", methods=["POST"])
-@login_required
+@require_role("admin")
 def revoke_agent(agent_id):
-    """Deactivate an agent token."""
+    """Deactivate an agent token (scoped to the current org)."""
     conn = get_db()
-    conn.execute("UPDATE agents SET active=0 WHERE id=?", (agent_id,))
+    conn.execute("UPDATE agents SET active=0 WHERE id=? AND org_id=?", (agent_id, current_org_id()))
     conn.commit()
     conn.close()
     _audit("agent_revoke", f"Revoked agent #{agent_id}")
@@ -647,12 +980,14 @@ def revoke_agent(agent_id):
 @login_required
 def list_policies():
     conn = get_db()
-    rows = conn.execute("SELECT * FROM policies ORDER BY severity DESC, name").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM policies WHERE org_id=? ORDER BY severity DESC, name",
+        (current_org_id(),)).fetchall()
     conn.close()
     return jsonify([dict(r) for r in rows])
 
 @app.route("/api/policies", methods=["POST"])
-@login_required
+@require_role("admin")
 def create_policy():
     data = request.get_json(silent=True) or {}
     name = data.get("name", "").strip()
@@ -666,8 +1001,8 @@ def create_policy():
     now = datetime.datetime.now().isoformat(timespec="seconds")
     conn = get_db()
     cur = conn.execute(
-        "INSERT INTO policies (name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (name, 1 if data.get("enabled", True) else 0,
+        "INSERT INTO policies (org_id,name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (current_org_id(), name, 1 if data.get("enabled", True) else 0,
          data.get("match_field", "text"), pattern,
          data.get("severity", "medium"), data.get("category", "custom_policy"),
          data.get("title_tpl", name), data.get("description", ""), now, now))
@@ -678,7 +1013,7 @@ def create_policy():
     return jsonify({"id": pid, "name": name}), 201
 
 @app.route("/api/policies/<int:pid>", methods=["PUT"])
-@login_required
+@require_role("admin")
 def update_policy(pid):
     data = request.get_json(silent=True) or {}
     if "pattern" in data:
@@ -698,44 +1033,45 @@ def update_policy(pid):
     sets.append("updated_at=?")
     vals.append(now)
     vals.append(pid)
+    vals.append(current_org_id())
     conn = get_db()
-    conn.execute(f"UPDATE policies SET {','.join(sets)} WHERE id=?", vals)
+    conn.execute(f"UPDATE policies SET {','.join(sets)} WHERE id=? AND org_id=?", vals)
     conn.commit()
     conn.close()
     _audit("policy_update", f"Updated policy #{pid}")
     return jsonify({"updated": pid})
 
 @app.route("/api/policies/<int:pid>", methods=["DELETE"])
-@login_required
+@require_role("admin")
 def delete_policy(pid):
     conn = get_db()
-    conn.execute("DELETE FROM policies WHERE id=?", (pid,))
+    conn.execute("DELETE FROM policies WHERE id=? AND org_id=?", (pid, current_org_id()))
     conn.commit()
     conn.close()
     _audit("policy_delete", f"Deleted policy #{pid}")
     return jsonify({"deleted": pid})
 
 @app.route("/api/policies/<int:pid>/toggle", methods=["POST"])
-@login_required
+@require_role("admin")
 def toggle_policy(pid):
     conn = get_db()
-    row = conn.execute("SELECT enabled FROM policies WHERE id=?", (pid,)).fetchone()
+    row = conn.execute("SELECT enabled FROM policies WHERE id=? AND org_id=?", (pid, current_org_id())).fetchone()
     if not row:
         conn.close()
         return jsonify({"error": "not found"}), 404
     new_state = 0 if row["enabled"] else 1
-    conn.execute("UPDATE policies SET enabled=?, updated_at=? WHERE id=?",
-                 (new_state, datetime.datetime.now().isoformat(timespec="seconds"), pid))
+    conn.execute("UPDATE policies SET enabled=?, updated_at=? WHERE id=? AND org_id=?",
+                 (new_state, datetime.datetime.now().isoformat(timespec="seconds"), pid, current_org_id()))
     conn.commit()
     conn.close()
     _audit("policy_toggle", f"Policy #{pid} {'enabled' if new_state else 'disabled'}")
     return jsonify({"id": pid, "enabled": new_state})
 
 
-def _load_policies():
-    """Load enabled policies from DB, compile regexes. Returns list of dicts."""
+def _load_policies(org_id):
+    """Load enabled policies for an org from DB, compile regexes. Returns list of dicts."""
     conn = get_db()
-    rows = conn.execute("SELECT * FROM policies WHERE enabled=1").fetchall()
+    rows = conn.execute("SELECT * FROM policies WHERE enabled=1 AND org_id=?", (org_id,)).fetchall()
     conn.close()
     policies = []
     for r in rows:
@@ -768,27 +1104,27 @@ def _eval_policies(record, policies):
 
 
 def _validate_ingest_token(token):
-    """Check token: per-agent first, then shared fallback. Returns machine name or None."""
+    """Check token: per-agent first, then shared fallback. Returns (machine, org_id) or (None, None)."""
     if not token:
-        return None
+        return None, None
     conn = get_db()
-    row = conn.execute("SELECT machine FROM agents WHERE token=? AND active=1", (token,)).fetchone()
+    row = conn.execute("SELECT machine, org_id FROM agents WHERE token=? AND active=1", (token,)).fetchone()
     if row:
         conn.execute("UPDATE agents SET last_seen=? WHERE token=?",
                      (datetime.datetime.now().isoformat(timespec="seconds"), token))
         conn.commit()
         conn.close()
-        return row["machine"]
+        return row["machine"], row["org_id"]
     conn.close()
     if token == INGEST_TOKEN:
-        return "__shared__"
-    return None
+        return "__shared__", 1
+    return None, None
 
 
 @app.route("/ingest", methods=["POST"])
 def ingest():
     token = request.headers.get("X-Token", "")
-    agent_machine = _validate_ingest_token(token)
+    agent_machine, org_id = _validate_ingest_token(token)
     if not agent_machine:
         return jsonify({"error": "unauthorized"}), 401
     payload = request.get_json(silent=True) or {}
@@ -798,11 +1134,11 @@ def ingest():
     for r in records:
         conn.execute(
             """INSERT INTO records
-               (type, machine, user, window_title, process, text,
+               (org_id, type, machine, user, window_title, process, text,
                 ts_start, ts_end, flush_reason, received_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (
-                r.get("type"), r.get("machine"), r.get("user"),
+                org_id, r.get("type"), r.get("machine"), r.get("user"),
                 r.get("window_title"), r.get("process"), r.get("text") or r.get("message"),
                 r.get("ts_start") or r.get("ts"), r.get("ts_end") or r.get("ts"),
                 r.get("flush_reason"), now,
@@ -816,7 +1152,7 @@ def ingest():
     for i, r in enumerate(records):
         rid = last_id - len(records) + 1 + i
         try:
-            _process_alerts(r, rid)
+            _process_alerts(r, rid, org_id)
         except Exception:
             pass  # detection must never break ingest
     return jsonify({"stored": len(records)}), 200
@@ -868,6 +1204,8 @@ def login_page():
         else:
             authenticated = False
             display_name = username
+            org_id = 1
+            totp_enabled = False
             if AUTH_MODE == "ad" and HAS_LDAP:
                 ok, msg = _auth_ad(username, password)
                 if ok:
@@ -875,24 +1213,37 @@ def login_page():
                     display_name = msg
                 else:
                     if "Cannot reach" in msg:
-                        ok2, role = _auth_local(username, password)
+                        ok2, role, org_id2, totp_enabled2 = _auth_local(username, password)
                         if ok2:
                             authenticated = True
                             error = None
+                            org_id = org_id2
+                            totp_enabled = totp_enabled2
                         else:
                             error = f"AD unreachable, local auth failed."
                     else:
                         error = "Invalid username or password."
             else:
-                ok, role = _auth_local(username, password)
+                ok, role, org_id2, totp_enabled2 = _auth_local(username, password)
                 if ok:
                     authenticated = True
+                    org_id = org_id2
+                    totp_enabled = totp_enabled2
                 else:
                     error = "Invalid username or password."
-            if authenticated:
+            if authenticated and totp_enabled:
+                # Password verified, but TOTP code still required before the session is live.
+                session["mfa_pending_user"] = username
+                session["mfa_pending_display"] = display_name
+                session["mfa_pending_role"] = role if AUTH_MODE == "local" else "admin"
+                session["mfa_pending_org"] = org_id
+                return Response(_login_2fa_html(), mimetype="text/html")
+            elif authenticated:
                 session["authenticated"] = True
                 session["username"] = username
                 session["display_name"] = display_name
+                session["role"] = role if AUTH_MODE == "local" else "admin"
+                session["org_id"] = org_id
                 session.permanent = True
                 _audit("login", f"User '{username}' signed in ({AUTH_MODE} auth)")
                 return redirect("/")
@@ -902,6 +1253,36 @@ def login_page():
     # Render login page
     ad_mode = AUTH_MODE == "ad"
     return Response(_login_html(error, ad_mode), mimetype="text/html")
+
+
+@app.route("/login/verify-2fa", methods=["POST"])
+def login_verify_2fa():
+    """Second step of login: verify the TOTP code for a password-verified user."""
+    username = session.get("mfa_pending_user")
+    if not username:
+        return redirect(url_for("login_page"))
+    client_ip = request.remote_addr or "unknown"
+    rl_keys = _rate_limit_key(client_ip, f"2fa:{username}")
+    limited, wait_secs = _is_rate_limited(rl_keys)
+    if limited:
+        return Response(_login_2fa_html(f"Too many attempts. Try again in {wait_secs} seconds."), mimetype="text/html")
+    code = request.form.get("code", "").strip()
+    conn = get_db()
+    row = conn.execute("SELECT totp_secret FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+    conn.close()
+    if row and row["totp_secret"] and _totp_verify(row["totp_secret"], code):
+        session["authenticated"] = True
+        session["username"] = username
+        session["display_name"] = session.pop("mfa_pending_display", username)
+        session["role"] = session.pop("mfa_pending_role", "viewer")
+        session["org_id"] = session.pop("mfa_pending_org", 1)
+        session.pop("mfa_pending_user", None)
+        session.permanent = True
+        _audit("login", f"User '{username}' signed in (2FA verified)")
+        return redirect("/")
+    _record_attempt(rl_keys)
+    _audit("login_2fa_failed", f"Failed 2FA code for '{username}' from {client_ip}")
+    return Response(_login_2fa_html("Invalid or expired code. Try again."), mimetype="text/html")
 
 
 @app.route("/logout")
@@ -930,16 +1311,19 @@ def change_password():
     if len(new_pw) < 8:
         return jsonify({"error": "Password must be at least 8 characters"}), 400
     # Verify current password
-    found = False
-    for u in LOCAL_USERS:
-        if u["username"].lower() == username.lower():
-            if not _verify_password(u["password"], current):
-                return jsonify({"error": "Current password is incorrect"}), 403
-            found = True
-            u["password"] = _hash_password(new_pw)
-            break
-    if not found:
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE AND org_id=?", (username, current_org_id())).fetchone()
+    if not row:
+        conn.close()
         return jsonify({"error": "User not found"}), 404
+    if not _verify_password(row["password"], current):
+        conn.close()
+        return jsonify({"error": "Current password is incorrect"}), 403
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn.execute("UPDATE users SET password = ?, updated_at = ? WHERE id = ?",
+                 (_hash_password(new_pw), now, row["id"]))
+    conn.commit()
+    conn.close()
     _audit("password_change", f"User '{username}' changed their password")
     return jsonify({"ok": True, "message": "Password changed successfully"})
 
@@ -953,6 +1337,561 @@ def api_session():
         "authenticated": True,
         "username": session.get("username", ""),
         "display_name": session.get("display_name", ""),
+        "role": session.get("role", "admin"),
+        "org_id": current_org_id(),
+    })
+
+
+@app.route("/api/users")
+@require_role("admin")
+def list_users():
+    """List all local users in the current org (admin only)."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, username, role, display_name, active, created_at FROM users WHERE org_id=? ORDER BY created_at",
+        (current_org_id(),)).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/users", methods=["POST"])
+@require_role("admin")
+def create_user():
+    """Create a new local user in the current org (admin only)."""
+    data = request.get_json(silent=True) or {}
+    username = data.get("username", "").strip()
+    password = data.get("password", "")
+    role = data.get("role", "viewer")
+    display_name = data.get("display_name", "").strip()
+    if not username or not password:
+        return jsonify({"error": "username and password are required"}), 400
+    if len(password) < 8:
+        return jsonify({"error": "password must be at least 8 characters"}), 400
+    if role not in VALID_ROLES:
+        return jsonify({"error": f"role must be one of {', '.join(VALID_ROLES)}"}), 400
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    existing = conn.execute("SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
+    if existing:
+        conn.close()
+        return jsonify({"error": "a user with that username already exists"}), 409
+    cur = conn.execute(
+        "INSERT INTO users (org_id,username,password,role,display_name,active,created_at,updated_at) VALUES (?,?,?,?,?,1,?,?)",
+        (current_org_id(), username, _hash_password(password), role, display_name, now, now))
+    uid = cur.lastrowid
+    conn.commit()
+    conn.close()
+    _audit("user_create", f"Created user '{username}' with role '{role}'")
+    return jsonify({"id": uid, "username": username, "role": role}), 201
+
+
+@app.route("/api/users/<int:uid>", methods=["PUT"])
+@require_role("admin")
+def update_user(uid):
+    """Update a user's role, display name, or active status (admin only, same org)."""
+    data = request.get_json(silent=True) or {}
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE id = ? AND org_id=?", (uid, current_org_id())).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "user not found"}), 404
+    sets, vals = [], []
+    if "role" in data:
+        if data["role"] not in VALID_ROLES:
+            conn.close()
+            return jsonify({"error": f"role must be one of {', '.join(VALID_ROLES)}"}), 400
+        if row["role"] == "admin" and data["role"] != "admin":
+            admin_count = conn.execute(
+                "SELECT COUNT(*) c FROM users WHERE role='admin' AND active=1 AND org_id=?",
+                (current_org_id(),)).fetchone()["c"]
+            if admin_count <= 1:
+                conn.close()
+                return jsonify({"error": "cannot demote the last active admin"}), 400
+        sets.append("role=?"); vals.append(data["role"])
+    if "display_name" in data:
+        sets.append("display_name=?"); vals.append(data["display_name"])
+    if "active" in data:
+        if row["role"] == "admin" and not data["active"]:
+            admin_count = conn.execute(
+                "SELECT COUNT(*) c FROM users WHERE role='admin' AND active=1 AND org_id=?",
+                (current_org_id(),)).fetchone()["c"]
+            if admin_count <= 1:
+                conn.close()
+                return jsonify({"error": "cannot deactivate the last active admin"}), 400
+        sets.append("active=?"); vals.append(1 if data["active"] else 0)
+    if not sets:
+        conn.close()
+        return jsonify({"error": "nothing to update"}), 400
+    sets.append("updated_at=?"); vals.append(datetime.datetime.now().isoformat(timespec="seconds"))
+    vals.append(uid)
+    vals.append(current_org_id())
+    conn.execute(f"UPDATE users SET {','.join(sets)} WHERE id=? AND org_id=?", vals)
+    conn.commit()
+    conn.close()
+    _audit("user_update", f"Updated user #{uid}: {list(data.keys())}")
+    return jsonify({"updated": uid})
+
+
+@app.route("/api/users/<int:uid>", methods=["DELETE"])
+@require_role("admin")
+def delete_user(uid):
+    """Delete a local user (admin only, same org). Cannot delete yourself or the last admin."""
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE id = ? AND org_id=?", (uid, current_org_id())).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "user not found"}), 404
+    if row["username"].lower() == session.get("username", "").lower():
+        conn.close()
+        return jsonify({"error": "you cannot delete your own account"}), 400
+    if row["role"] == "admin":
+        admin_count = conn.execute(
+            "SELECT COUNT(*) c FROM users WHERE role='admin' AND active=1 AND org_id=?",
+            (current_org_id(),)).fetchone()["c"]
+        if admin_count <= 1:
+            conn.close()
+            return jsonify({"error": "cannot delete the last admin"}), 400
+    conn.execute("DELETE FROM users WHERE id=? AND org_id=?", (uid, current_org_id()))
+    conn.commit()
+    conn.close()
+    _audit("user_delete", f"Deleted user '{row['username']}' (#{uid})")
+    return jsonify({"deleted": uid})
+
+
+# ---------------------------------------------------------------------------
+# Org settings & data retention
+# ---------------------------------------------------------------------------
+@app.route("/api/org")
+@login_required
+def get_org_settings():
+    """Return the current org's settings. Any authenticated role can view."""
+    conn = get_db()
+    row = conn.execute("SELECT * FROM orgs WHERE id=?", (current_org_id(),)).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({"error": "org not found"}), 404
+    return jsonify(dict(row))
+
+
+@app.route("/api/org", methods=["PUT"])
+@require_role("admin")
+def update_org_settings():
+    """Update the current org's name or retention policy (admin only)."""
+    data = request.get_json(silent=True) or {}
+    sets, vals = [], []
+    if "name" in data:
+        name = data["name"].strip()
+        if not name:
+            return jsonify({"error": "name cannot be empty"}), 400
+        sets.append("name=?"); vals.append(name)
+    if "retention_days" in data:
+        try:
+            rd = int(data["retention_days"])
+        except (TypeError, ValueError):
+            return jsonify({"error": "retention_days must be a number"}), 400
+        if rd < 0 or rd > 3650:
+            return jsonify({"error": "retention_days must be between 0 (keep forever) and 3650"}), 400
+        sets.append("retention_days=?"); vals.append(rd)
+    if not sets:
+        return jsonify({"error": "nothing to update"}), 400
+    vals.append(current_org_id())
+    conn = get_db()
+    conn.execute(f"UPDATE orgs SET {','.join(sets)} WHERE id=?", vals)
+    conn.commit()
+    conn.close()
+    _audit("org_settings_update", f"Updated org settings: {list(data.keys())}")
+    return jsonify({"updated": True})
+
+
+def _apply_retention(org_id, retention_days):
+    """Delete records/alerts older than retention_days for one org. Returns counts deleted."""
+    if not retention_days or retention_days <= 0:
+        return {"records": 0, "alerts": 0}
+    cutoff = (datetime.datetime.now() - datetime.timedelta(days=retention_days)).isoformat(timespec="seconds")
+    conn = get_db()
+    rec_deleted = conn.execute(
+        "DELETE FROM records WHERE org_id=? AND ts_end IS NOT NULL AND ts_end < ?",
+        (org_id, cutoff)).rowcount
+    alert_deleted = conn.execute(
+        "DELETE FROM alerts WHERE org_id=? AND created_at < ?",
+        (org_id, cutoff)).rowcount
+    conn.commit()
+    conn.close()
+    return {"records": rec_deleted, "alerts": alert_deleted}
+
+
+@app.route("/api/org/apply-retention", methods=["POST"])
+@require_role("admin")
+def apply_retention_now():
+    """Manually trigger the org's retention purge immediately (admin only)."""
+    conn = get_db()
+    row = conn.execute("SELECT retention_days FROM orgs WHERE id=?", (current_org_id(),)).fetchone()
+    conn.close()
+    if not row or not row["retention_days"]:
+        return jsonify({"error": "no retention policy is set for this org"}), 400
+    result = _apply_retention(current_org_id(), row["retention_days"])
+    _audit("retention_purge", f"Manually purged {result['records']} records, {result['alerts']} alerts (retention: {row['retention_days']}d)")
+    return jsonify(result)
+
+
+def _apply_retention_all_orgs():
+    """Run retention purge for every org that has a policy set. Called at startup."""
+    conn = get_db()
+    rows = conn.execute("SELECT id, retention_days FROM orgs WHERE retention_days > 0 AND active=1").fetchall()
+    conn.close()
+    for r in rows:
+        try:
+            result = _apply_retention(r["id"], r["retention_days"])
+            if result["records"] or result["alerts"]:
+                print(f"[Retention] Org #{r['id']}: purged {result['records']} records, {result['alerts']} alerts (retention: {r['retention_days']}d)")
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Device aliases (friendly display names)
+# ---------------------------------------------------------------------------
+@app.route("/api/device-aliases")
+@login_required
+def list_device_aliases():
+    """Return {machine: display_name} for every renamed device in the current org."""
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT machine, display_name FROM device_aliases WHERE org_id=?",
+        (current_org_id(),)).fetchall()
+    conn.close()
+    return jsonify({r["machine"]: r["display_name"] for r in rows})
+
+
+@app.route("/api/device-aliases", methods=["PUT"])
+@require_role("admin")
+def set_device_alias():
+    """Set or clear a device's display name. Empty display_name removes the alias."""
+    data = request.get_json(silent=True) or {}
+    machine = data.get("machine", "").strip()
+    display_name = data.get("display_name", "").strip()
+    if not machine:
+        return jsonify({"error": "machine is required"}), 400
+    if len(display_name) > 60:
+        return jsonify({"error": "display name must be 60 characters or fewer"}), 400
+    conn = get_db()
+    if not display_name:
+        conn.execute("DELETE FROM device_aliases WHERE org_id=? AND machine=?", (current_org_id(), machine))
+        conn.commit()
+        conn.close()
+        _audit("device_alias_clear", f"Cleared display name for device '{machine}'")
+        return jsonify({"machine": machine, "display_name": None})
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        "INSERT INTO device_aliases (org_id,machine,display_name,updated_at) VALUES (?,?,?,?) "
+        "ON CONFLICT(org_id,machine) DO UPDATE SET display_name=excluded.display_name, updated_at=excluded.updated_at",
+        (current_org_id(), machine, display_name, now))
+    conn.commit()
+    conn.close()
+    _audit("device_alias_set", f"Renamed device '{machine}' to '{display_name}'")
+    return jsonify({"machine": machine, "display_name": display_name})
+
+
+# ---------------------------------------------------------------------------
+# Health check (unauthenticated — for load balancers, Docker, uptime monitors)
+# ---------------------------------------------------------------------------
+@app.route("/healthz")
+def healthz():
+    """Liveness + DB connectivity probe. No auth, no sensitive data."""
+    try:
+        conn = get_db()
+        conn.execute("SELECT 1").fetchone()
+        conn.close()
+        return jsonify({"status": "ok", "db": "ok"})
+    except Exception:
+        return jsonify({"status": "degraded", "db": "error"}), 503
+
+
+# ---------------------------------------------------------------------------
+# Webhooks  (admin-managed outbound alert delivery)
+# ---------------------------------------------------------------------------
+def _valid_webhook_url(url):
+    return isinstance(url, str) and (url.startswith("http://") or url.startswith("https://")) and len(url) <= 2000
+
+
+def _webhook_public(row):
+    """Serialize a webhook for the dashboard, never exposing the signing secret."""
+    d = dict(row)
+    d["has_secret"] = bool(d.pop("secret", ""))
+    return d
+
+
+@app.route("/api/webhooks")
+@require_role("admin")
+def list_webhooks():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT * FROM webhooks WHERE org_id=? ORDER BY id DESC", (current_org_id(),)).fetchall()
+    conn.close()
+    return jsonify([_webhook_public(r) for r in rows])
+
+
+@app.route("/api/webhooks", methods=["POST"])
+@require_role("admin")
+def create_webhook():
+    data = request.get_json(silent=True) or {}
+    url = (data.get("url") or "").strip()
+    secret = (data.get("secret") or "").strip()
+    min_severity = (data.get("min_severity") or "low").strip().lower()
+    if not _valid_webhook_url(url):
+        return jsonify({"error": "a valid http(s) URL is required"}), 400
+    if min_severity not in _SEVERITY_RANK:
+        return jsonify({"error": "min_severity must be one of: low, medium, high, critical"}), 400
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO webhooks (org_id,url,secret,enabled,min_severity,created_at) VALUES (?,?,?,1,?,?)",
+        (current_org_id(), url, secret, min_severity, now))
+    conn.commit()
+    wh_id = cur.lastrowid
+    conn.close()
+    _audit("webhook_create", f"Added webhook to {url} (min severity: {min_severity})")
+    return jsonify({"id": wh_id, "url": url, "min_severity": min_severity}), 201
+
+
+@app.route("/api/webhooks/<int:wh_id>", methods=["PUT"])
+@require_role("admin")
+def update_webhook(wh_id):
+    data = request.get_json(silent=True) or {}
+    sets, vals = [], []
+    if "url" in data:
+        url = (data.get("url") or "").strip()
+        if not _valid_webhook_url(url):
+            return jsonify({"error": "a valid http(s) URL is required"}), 400
+        sets.append("url=?"); vals.append(url)
+    if "min_severity" in data:
+        ms = (data.get("min_severity") or "").strip().lower()
+        if ms not in _SEVERITY_RANK:
+            return jsonify({"error": "invalid min_severity"}), 400
+        sets.append("min_severity=?"); vals.append(ms)
+    if "enabled" in data:
+        sets.append("enabled=?"); vals.append(1 if data.get("enabled") else 0)
+    if "secret" in data:
+        sets.append("secret=?"); vals.append((data.get("secret") or "").strip())
+    if not sets:
+        return jsonify({"error": "nothing to update"}), 400
+    vals.extend([wh_id, current_org_id()])
+    conn = get_db()
+    cur = conn.execute(f"UPDATE webhooks SET {','.join(sets)} WHERE id=? AND org_id=?", vals)
+    conn.commit()
+    changed = cur.rowcount
+    conn.close()
+    if not changed:
+        return jsonify({"error": "webhook not found"}), 404
+    _audit("webhook_update", f"Updated webhook #{wh_id}")
+    return jsonify({"updated": True})
+
+
+@app.route("/api/webhooks/<int:wh_id>", methods=["DELETE"])
+@require_role("admin")
+def delete_webhook(wh_id):
+    conn = get_db()
+    cur = conn.execute("DELETE FROM webhooks WHERE id=? AND org_id=?", (wh_id, current_org_id()))
+    conn.commit()
+    changed = cur.rowcount
+    conn.close()
+    if not changed:
+        return jsonify({"error": "webhook not found"}), 404
+    _audit("webhook_delete", f"Deleted webhook #{wh_id}")
+    return jsonify({"deleted": True})
+
+
+@app.route("/api/webhooks/<int:wh_id>/test", methods=["POST"])
+@require_role("admin")
+def test_webhook(wh_id):
+    """Send a synthetic alert to one webhook so the operator can confirm it works."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM webhooks WHERE id=? AND org_id=?", (wh_id, current_org_id())).fetchone()
+    conn.close()
+    if not row:
+        return jsonify({"error": "webhook not found"}), 404
+    payload = json.dumps({
+        "source": "tracehost",
+        "org_id": current_org_id(),
+        "delivered_at": datetime.datetime.utcnow().isoformat() + "Z",
+        "test": True,
+        "alert_count": 1,
+        "alerts": [{
+            "severity": "low", "category": "test",
+            "title": "Test alert from tracehost",
+            "detail": "This is a test delivery triggered from the dashboard.",
+            "machine": "console", "user": session.get("username", "admin"),
+        }],
+    }).encode()
+    status = _deliver_webhook(row["url"], row["secret"] or "", payload, wh_id)
+    _audit("webhook_test", f"Sent test delivery to webhook #{wh_id} (result: {status})")
+    return jsonify({"delivered": True, "status": status})
+
+
+# ---------------------------------------------------------------------------
+# API keys  (admin-managed) + read-only SIEM pull endpoints
+# ---------------------------------------------------------------------------
+def _auth_api_key():
+    """Resolve an API key from the request. Returns (org_id, row) or (None, None).
+    Accepts 'Authorization: Bearer <key>' or 'X-Api-Key: <key>'."""
+    auth = request.headers.get("Authorization", "")
+    token = auth[7:].strip() if auth.startswith("Bearer ") else request.headers.get("X-Api-Key", "").strip()
+    if not token:
+        return None, None
+    key_hash = hashlib.sha256(token.encode()).hexdigest()
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM api_keys WHERE key_hash=? AND enabled=1", (key_hash,)).fetchone()
+    if row:
+        conn.execute("UPDATE api_keys SET last_used_at=? WHERE id=?",
+                     (datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"), row["id"]))
+        conn.commit()
+    conn.close()
+    return (row["org_id"], row) if row else (None, None)
+
+
+def require_api_key(f):
+    """Decorator: authenticate a request by API key and scope it to that key's org."""
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        org_id, row = _auth_api_key()
+        if org_id is None:
+            return jsonify({"error": "invalid or missing API key"}), 401
+        g.api_org_id = org_id
+        g.api_key_row = row
+        return f(*args, **kwargs)
+    return decorated
+
+
+@app.route("/api/api-keys")
+@require_role("admin")
+def list_api_keys():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id,org_id,name,prefix,scope,enabled,created_at,last_used_at "
+        "FROM api_keys WHERE org_id=? ORDER BY id DESC", (current_org_id(),)).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/api-keys", methods=["POST"])
+@require_role("admin")
+def create_api_key():
+    """Create an API key. The full secret is returned ONCE and never stored in clear."""
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "a name is required"}), 400
+    if len(name) > 80:
+        return jsonify({"error": "name must be 80 characters or fewer"}), 400
+    full_key = f"thk_{secrets.token_hex(24)}"
+    key_hash = hashlib.sha256(full_key.encode()).hexdigest()
+    prefix = full_key[:12]
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO api_keys (org_id,name,key_hash,prefix,scope,enabled,created_at) VALUES (?,?,?,?,'read',1,?)",
+        (current_org_id(), name, key_hash, prefix, now))
+    conn.commit()
+    key_id = cur.lastrowid
+    conn.close()
+    _audit("api_key_create", f"Created API key '{name}' ({prefix}…)")
+    # full_key is shown exactly once; after this only the prefix is retrievable
+    return jsonify({"id": key_id, "name": name, "key": full_key, "prefix": prefix}), 201
+
+
+@app.route("/api/api-keys/<int:key_id>/toggle", methods=["POST"])
+@require_role("admin")
+def toggle_api_key(key_id):
+    conn = get_db()
+    row = conn.execute(
+        "SELECT enabled FROM api_keys WHERE id=? AND org_id=?", (key_id, current_org_id())).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "API key not found"}), 404
+    new_val = 0 if row["enabled"] else 1
+    conn.execute("UPDATE api_keys SET enabled=? WHERE id=? AND org_id=?",
+                 (new_val, key_id, current_org_id()))
+    conn.commit()
+    conn.close()
+    _audit("api_key_toggle", f"{'Enabled' if new_val else 'Disabled'} API key #{key_id}")
+    return jsonify({"enabled": bool(new_val)})
+
+
+@app.route("/api/api-keys/<int:key_id>", methods=["DELETE"])
+@require_role("admin")
+def delete_api_key(key_id):
+    conn = get_db()
+    cur = conn.execute("DELETE FROM api_keys WHERE id=? AND org_id=?", (key_id, current_org_id()))
+    conn.commit()
+    changed = cur.rowcount
+    conn.close()
+    if not changed:
+        return jsonify({"error": "API key not found"}), 404
+    _audit("api_key_delete", f"Revoked API key #{key_id}")
+    return jsonify({"deleted": True})
+
+
+def _siem_pagination():
+    """Parse after_id + limit cursor params shared by the SIEM endpoints."""
+    try:
+        after_id = int(request.args.get("after_id", "0"))
+    except (TypeError, ValueError):
+        after_id = 0
+    try:
+        limit = int(request.args.get("limit", "100"))
+    except (TypeError, ValueError):
+        limit = 100
+    return max(after_id, 0), max(1, min(limit, 1000))
+
+
+@app.route("/api/siem/alerts")
+@require_api_key
+def siem_alerts():
+    """Read-only alert feed for SIEM pull. Cursor via ?after_id, ?limit (max 1000)."""
+    after_id, limit = _siem_pagination()
+    min_sev = request.args.get("min_severity", "").strip().lower()
+    where = ["org_id=?", "id>?"]
+    params = [g.api_org_id, after_id]
+    if min_sev in _SEVERITY_RANK:
+        allowed = [s for s, r in _SEVERITY_RANK.items() if r >= _SEVERITY_RANK[min_sev]]
+        where.append("severity IN (%s)" % ",".join("?" * len(allowed)))
+        params.extend(allowed)
+    conn = get_db()
+    rows = conn.execute(
+        f"SELECT * FROM alerts WHERE {' AND '.join(where)} ORDER BY id ASC LIMIT ?",
+        params + [limit]).fetchall()
+    conn.close()
+    data = [dict(r) for r in rows]
+    return jsonify({
+        "count": len(data),
+        "next_after_id": data[-1]["id"] if data else after_id,
+        "alerts": data,
+    })
+
+
+@app.route("/api/siem/events")
+@require_api_key
+def siem_events():
+    """Read-only event (record) feed for SIEM pull. Cursor via ?after_id, ?limit, ?type."""
+    after_id, limit = _siem_pagination()
+    rec_type = request.args.get("type", "").strip()
+    where = ["org_id=?", "id>?"]
+    params = [g.api_org_id, after_id]
+    if rec_type:
+        where.append("type=?"); params.append(rec_type)
+    conn = get_db()
+    rows = conn.execute(
+        f"SELECT id,org_id,type,machine,user,window_title,process,text,ts_start,ts_end,received_at "
+        f"FROM records WHERE {' AND '.join(where)} ORDER BY id ASC LIMIT ?",
+        params + [limit]).fetchall()
+    conn.close()
+    data = [dict(r) for r in rows]
+    return jsonify({
+        "count": len(data),
+        "next_after_id": data[-1]["id"] if data else after_id,
+        "events": data,
     })
 
 
@@ -967,8 +1906,8 @@ def index():
 def api_machines():
     conn = get_db()
     rows = conn.execute(
-        "SELECT DISTINCT machine, user FROM records ORDER BY machine, user"
-    ).fetchall()
+        "SELECT DISTINCT machine, user FROM records WHERE org_id=? ORDER BY machine, user",
+        (current_org_id(),)).fetchall()
     conn.close()
     return jsonify([{"machine": r["machine"], "user": r["user"]} for r in rows])
 
@@ -977,10 +1916,11 @@ def api_machines():
 @login_required
 def api_stats():
     conn = get_db()
-    total = conn.execute("SELECT COUNT(*) c FROM records WHERE type='keys'").fetchone()["c"]
-    clips = conn.execute("SELECT COUNT(*) c FROM records WHERE type='clipboard'").fetchone()["c"]
-    machines = conn.execute("SELECT COUNT(DISTINCT machine) c FROM records").fetchone()["c"]
-    last = conn.execute("SELECT MAX(ts_end) m FROM records WHERE type='keys' OR type='clipboard'").fetchone()["m"]
+    oid = current_org_id()
+    total = conn.execute("SELECT COUNT(*) c FROM records WHERE type='keys' AND org_id=?", (oid,)).fetchone()["c"]
+    clips = conn.execute("SELECT COUNT(*) c FROM records WHERE type='clipboard' AND org_id=?", (oid,)).fetchone()["c"]
+    machines = conn.execute("SELECT COUNT(DISTINCT machine) c FROM records WHERE org_id=?", (oid,)).fetchone()["c"]
+    last = conn.execute("SELECT MAX(ts_end) m FROM records WHERE (type='keys' OR type='clipboard') AND org_id=?", (oid,)).fetchone()["m"]
     conn.close()
     return jsonify({"entries": total, "clipboard": clips,
                     "machines": machines, "last_seen": last})
@@ -1004,9 +1944,10 @@ def api_recent_events():
            WHERE type IN ('keys','clipboard')
              AND ts_end >= ?
              AND text IS NOT NULL AND text != ''
+             AND org_id = ?
            ORDER BY ts_end DESC, id DESC
            LIMIT ?""",
-        (cutoff, limit),
+        (cutoff, current_org_id(), limit),
     ).fetchall()
     conn.close()
     events = []
@@ -1037,7 +1978,7 @@ def _build_filters(args, default_types="keys,clipboard"):
     until   = args.get("until", "")
     types   = args.get("types", default_types)
     type_list = [t.strip() for t in types.split(",") if t.strip()]
-    where, params = [], []
+    where, params = ["org_id = ?"], [current_org_id()]
     if type_list:
         placeholders = ",".join("?" for _ in type_list)
         where.append(f"type IN ({placeholders})")
@@ -1055,7 +1996,7 @@ def _build_filters(args, default_types="keys,clipboard"):
         where.append("ts_end >= ?"); params.append(since)
     if until:
         where.append("ts_end <= ?"); params.append(until)
-    clause = " AND ".join(where) if where else "1=1"
+    clause = " AND ".join(where)
     return clause, params
 
 
@@ -1145,6 +2086,121 @@ def api_analytics():
     })
 
 
+@app.route("/api/timeline")
+@login_required
+def api_timeline():
+    """Per-device activity timeline grouped by hour.
+    Query params: machine (required), date (YYYY-MM-DD, default today).
+    Returns hourly buckets with top apps and event counts."""
+    machine = request.args.get("machine", "")
+    date_str = request.args.get("date", datetime.date.today().isoformat())
+    if not machine:
+        return jsonify({"error": "machine parameter required"}), 400
+
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT substr(ts_end,12,2) AS hh, process, type, COUNT(*) AS c "
+        "FROM records WHERE machine=? AND substr(ts_end,1,10)=? AND org_id=? "
+        "GROUP BY hh, process, type ORDER BY hh, c DESC",
+        (machine, date_str, current_org_id())).fetchall()
+    conn.close()
+
+    buckets = {}
+    for r in rows:
+        hh = r["hh"] or "00"
+        if hh not in buckets:
+            buckets[hh] = {"hour": int(hh), "total": 0, "keys": 0, "clips": 0, "apps": {}}
+        b = buckets[hh]
+        b["total"] += r["c"]
+        if r["type"] == "keys":
+            b["keys"] += r["c"]
+        else:
+            b["clips"] += r["c"]
+        app = r["process"] or "unknown"
+        b["apps"][app] = b["apps"].get(app, 0) + r["c"]
+
+    timeline = []
+    for h in range(24):
+        hh = f"{h:02d}"
+        if hh in buckets:
+            b = buckets[hh]
+            top = sorted(b["apps"].items(), key=lambda x: -x[1])[:5]
+            timeline.append({
+                "hour": h, "label": f"{h:02d}:00",
+                "total": b["total"], "keys": b["keys"], "clips": b["clips"],
+                "apps": [{"name": a, "count": c} for a, c in top]
+            })
+        else:
+            timeline.append({"hour": h, "label": f"{h:02d}:00",
+                             "total": 0, "keys": 0, "clips": 0, "apps": []})
+
+    return jsonify({"machine": machine, "date": date_str, "timeline": timeline})
+
+
+@app.route("/api/app-usage")
+@login_required
+def api_app_usage():
+    """App usage breakdown: total time-span and event counts per application.
+    Query params: machine, user, days (default 7)."""
+    days = min(int(request.args.get("days", "7")), 90)
+    since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    machine = request.args.get("machine", "")
+    user = request.args.get("user", "")
+
+    clauses = ["substr(ts_end,1,10) >= ?", "org_id = ?"]
+    params = [since, current_org_id()]
+    if machine:
+        clauses.append("machine = ?")
+        params.append(machine)
+    if user:
+        clauses.append("user = ?")
+        params.append(user)
+    where = " AND ".join(clauses)
+
+    conn = get_db()
+    rows = conn.execute(
+        f"SELECT process, window_title, type, "
+        f"  COUNT(*) AS events, "
+        f"  MIN(ts_start) AS first_seen, MAX(ts_end) AS last_seen "
+        f"FROM records WHERE {where} "
+        f"GROUP BY process, type ORDER BY events DESC LIMIT 30",
+        params).fetchall()
+
+    daily = conn.execute(
+        f"SELECT substr(ts_end,1,10) AS d, process, COUNT(*) AS c "
+        f"FROM records WHERE {where} "
+        f"GROUP BY d, process ORDER BY d, c DESC",
+        params).fetchall()
+    conn.close()
+
+    apps = {}
+    for r in rows:
+        app = r["process"] or "unknown"
+        if app not in apps:
+            apps[app] = {"name": app, "keys": 0, "clips": 0,
+                         "first_seen": r["first_seen"], "last_seen": r["last_seen"]}
+        entry = apps[app]
+        if r["type"] == "keys":
+            entry["keys"] += r["events"]
+        else:
+            entry["clips"] += r["events"]
+        if r["first_seen"] and (not entry["first_seen"] or r["first_seen"] < entry["first_seen"]):
+            entry["first_seen"] = r["first_seen"]
+        if r["last_seen"] and (not entry["last_seen"] or r["last_seen"] > entry["last_seen"]):
+            entry["last_seen"] = r["last_seen"]
+
+    daily_map = {}
+    for r in daily:
+        d = r["d"]
+        if d not in daily_map:
+            daily_map[d] = []
+        daily_map[d].append({"app": r["process"] or "unknown", "count": r["c"]})
+
+    result = sorted(apps.values(), key=lambda x: -(x["keys"] + x["clips"]))
+    return jsonify({"days": days, "since": since,
+                    "apps": result, "daily": daily_map})
+
+
 # Status thresholds (seconds): online if seen within ONLINE, idle within IDLE,
 # otherwise offline. Agents send a heartbeat ~every 30s, so 90s/600s is safe.
 ONLINE_SECS = int(os.environ.get("KL_ONLINE_SECS", "90"))
@@ -1180,9 +2236,10 @@ def api_agents():
                   SUM(CASE WHEN type='keys' THEN 1 ELSE 0 END)      AS keys,
                   SUM(CASE WHEN type='clipboard' THEN 1 ELSE 0 END) AS clips
            FROM records
-           WHERE machine IS NOT NULL AND machine != ''
+           WHERE machine IS NOT NULL AND machine != '' AND org_id = ?
            GROUP BY machine
-           ORDER BY machine"""
+           ORDER BY machine""",
+        (current_org_id(),)
     ).fetchall()
     conn.close()
 
@@ -1227,7 +2284,7 @@ def api_records():
     types = request.args.get("types", "keys,clipboard")
     type_list = [t.strip() for t in types.split(",") if t.strip()]
     placeholders = ",".join("?" for _ in type_list)
-    where, params = [f"type IN ({placeholders})"], list(type_list)
+    where, params = [f"type IN ({placeholders})", "org_id = ?"], list(type_list) + [current_org_id()]
     if machine:
         where.append("machine = ?"); params.append(machine)
     if user:
@@ -1311,7 +2368,7 @@ def export_csv():
     types = request.args.get("types", "keys,clipboard")
 
     type_list = [t.strip() for t in types.split(",") if t.strip()]
-    where, params = [], []
+    where, params = ["org_id = ?"], [current_org_id()]
     if type_list:
         placeholders = ",".join("?" for _ in type_list)
         where.append(f"type IN ({placeholders})")
@@ -1774,14 +2831,14 @@ tr:nth-child(even){{background:#f8fafc}}
 
 
 @app.route("/api/records", methods=["DELETE"])
-@login_required
+@require_role("admin")
 def delete_records():
     machine = request.args.get("machine", "")
     conn = get_db()
     if machine:
-        deleted = conn.execute("DELETE FROM records WHERE machine = ?", (machine,)).rowcount
+        deleted = conn.execute("DELETE FROM records WHERE machine = ? AND org_id = ?", (machine, current_org_id())).rowcount
     else:
-        deleted = conn.execute("DELETE FROM records").rowcount
+        deleted = conn.execute("DELETE FROM records WHERE org_id = ?", (current_org_id(),)).rowcount
     conn.commit()
     conn.close()
     target = machine or "all devices"
@@ -1799,14 +2856,14 @@ def api_alerts():
     conn = get_db()
     limit = int(request.args.get("limit", 50))
     ack = request.args.get("ack")  # "0" = unacknowledged only
-    q = "SELECT * FROM alerts"
-    params = []
+    q = "SELECT * FROM alerts WHERE org_id=?"
+    params = [current_org_id()]
     if ack == "0":
-        q += " WHERE acknowledged=0"
+        q += " AND acknowledged=0"
     q += " ORDER BY id DESC LIMIT ?"
     params.append(limit)
     rows = conn.execute(q, params).fetchall()
-    total_unack = conn.execute("SELECT COUNT(*) c FROM alerts WHERE acknowledged=0").fetchone()["c"]
+    total_unack = conn.execute("SELECT COUNT(*) c FROM alerts WHERE acknowledged=0 AND org_id=?", (current_org_id(),)).fetchone()["c"]
     conn.close()
     return jsonify({
         "alerts": [dict(r) for r in rows],
@@ -1815,11 +2872,11 @@ def api_alerts():
 
 
 @app.route("/api/alerts/<int:alert_id>/ack", methods=["POST"])
-@login_required
+@require_role("admin", "analyst")
 def ack_alert(alert_id):
-    """Acknowledge an alert."""
+    """Acknowledge an alert (scoped to the current org)."""
     conn = get_db()
-    conn.execute("UPDATE alerts SET acknowledged=1 WHERE id=?", (alert_id,))
+    conn.execute("UPDATE alerts SET acknowledged=1 WHERE id=? AND org_id=?", (alert_id, current_org_id()))
     conn.commit()
     conn.close()
     # Audit log
@@ -1828,11 +2885,11 @@ def ack_alert(alert_id):
 
 
 @app.route("/api/alerts/ack-all", methods=["POST"])
-@login_required
+@require_role("admin", "analyst")
 def ack_all_alerts():
-    """Acknowledge all alerts."""
+    """Acknowledge all alerts in the current org."""
     conn = get_db()
-    n = conn.execute("UPDATE alerts SET acknowledged=1 WHERE acknowledged=0").rowcount
+    n = conn.execute("UPDATE alerts SET acknowledged=1 WHERE acknowledged=0 AND org_id=?", (current_org_id(),)).rowcount
     conn.commit()
     conn.close()
     _audit("alert_ack_all", f"Acknowledged {n} alerts")
@@ -1842,17 +2899,20 @@ def ack_all_alerts():
 @app.route("/api/alerts/stats")
 @login_required
 def alert_stats():
-    """Alert summary stats."""
+    """Alert summary stats for the current org."""
     conn = get_db()
-    total = conn.execute("SELECT COUNT(*) c FROM alerts").fetchone()["c"]
-    unack = conn.execute("SELECT COUNT(*) c FROM alerts WHERE acknowledged=0").fetchone()["c"]
-    crit = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='critical' AND acknowledged=0").fetchone()["c"]
-    high = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='high' AND acknowledged=0").fetchone()["c"]
-    med = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='medium' AND acknowledged=0").fetchone()["c"]
+    oid = current_org_id()
+    total = conn.execute("SELECT COUNT(*) c FROM alerts WHERE org_id=?", (oid,)).fetchone()["c"]
+    unack = conn.execute("SELECT COUNT(*) c FROM alerts WHERE acknowledged=0 AND org_id=?", (oid,)).fetchone()["c"]
+    crit = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='critical' AND acknowledged=0 AND org_id=?", (oid,)).fetchone()["c"]
+    high = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='high' AND acknowledged=0 AND org_id=?", (oid,)).fetchone()["c"]
+    med = conn.execute("SELECT COUNT(*) c FROM alerts WHERE severity='medium' AND acknowledged=0 AND org_id=?", (oid,)).fetchone()["c"]
     # Risk per device — alerts dominate, recent raw activity adds a floor so an
     # active device never shows RISK 0 while it's still generating telemetry.
     devices = {}
-    rows = conn.execute("SELECT machine, severity, COUNT(*) c FROM alerts WHERE acknowledged=0 GROUP BY machine, severity").fetchall()
+    rows = conn.execute(
+        "SELECT machine, severity, COUNT(*) c FROM alerts WHERE acknowledged=0 AND org_id=? GROUP BY machine, severity",
+        (oid,)).fetchall()
     for r in rows:
         m = r["machine"]
         if m not in devices:
@@ -1865,9 +2925,9 @@ def alert_stats():
                   SUM(CASE WHEN type='keys' THEN 1 ELSE 0 END) k,
                   SUM(CASE WHEN type='clipboard' THEN 1 ELSE 0 END) c
            FROM records
-           WHERE machine IS NOT NULL AND machine != '' AND ts_end >= ?
+           WHERE machine IS NOT NULL AND machine != '' AND ts_end >= ? AND org_id = ?
            GROUP BY machine""",
-        (cutoff,),
+        (cutoff, oid),
     ).fetchall()
     for r in act_rows:
         m = r["machine"]
@@ -1895,8 +2955,9 @@ def _audit(action, detail=""):
         conn = get_db()
         now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         user = session.get("username", "system")
-        conn.execute("INSERT INTO audit_log (action,username,detail,ts) VALUES (?,?,?,?)",
-                     (action, user, detail, now))
+        org_id = session.get("org_id", 1)
+        conn.execute("INSERT INTO audit_log (org_id,action,username,detail,ts) VALUES (?,?,?,?,?)",
+                     (org_id, action, user, detail, now))
         conn.commit()
         conn.close()
     except Exception:
@@ -1906,9 +2967,11 @@ def _audit(action, detail=""):
 @app.route("/api/audit")
 @login_required
 def api_audit():
-    """Return audit log entries."""
+    """Return audit log entries for the current org."""
     conn = get_db()
-    rows = conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 100").fetchall()
+    rows = conn.execute(
+        "SELECT * FROM audit_log WHERE org_id=? ORDER BY id DESC LIMIT 100",
+        (current_org_id(),)).fetchall()
     conn.close()
     return jsonify([dict(r) for r in rows])
 
@@ -1927,7 +2990,7 @@ def _scan_existing():
     scanned = 0
     for r in rows:
         try:
-            _process_alerts(dict(r), r["id"])
+            _process_alerts(dict(r), r["id"], r["org_id"], fire_webhooks=False)
             scanned += 1
         except Exception:
             pass
@@ -1935,8 +2998,29 @@ def _scan_existing():
         print(f"[SentinelEngine] Scanned {scanned} existing records for threats")
 
 
-if __name__ == "__main__":
+def _cli_create_org(argv):
+    """Platform-operator CLI: provision a new tenant with its first admin.
+    Usage: python server.py create-org "Acme Corp" acme admin SomePassword123 ["Admin Name"]"""
+    if len(argv) < 4:
+        print("Usage: python server.py create-org <org-name> <slug> <admin-username> <admin-password> [display-name]")
+        sys.exit(1)
+    name, slug, username, password = argv[0], argv[1], argv[2], argv[3]
+    display_name = argv[4] if len(argv) > 4 else ""
+    if len(password) < 8:
+        print("Error: admin password must be at least 8 characters")
+        sys.exit(1)
     init_db()
+    org_id = create_org(name, slug)
+    create_org_admin(org_id, username, password, display_name)
+    print(f"Created org '{name}' (id={org_id}, slug={slug}) with admin user '{username}'")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "create-org":
+        _cli_create_org(sys.argv[2:])
+        sys.exit(0)
+    init_db()
+    _apply_retention_all_orgs()
     _scan_existing()
     print(f"[LabMonitor] dashboard on http://{HOST}:{PORT}  (db: {DB_PATH})")
     print(f"[SentinelEngine] Detection engine active — monitoring for policy violations")

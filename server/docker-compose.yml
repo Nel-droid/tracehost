@@ -1,0 +1,27 @@
+services:
+  tracehost:
+    build: .
+    image: tracehost-server
+    ports:
+      - "${KL_PORT:-8000}:8000"
+    environment:
+      # A stable secret is REQUIRED in production — compose refuses to start
+      # without it so sessions survive restarts and multiple threads agree.
+      KL_SECRET_KEY: ${KL_SECRET_KEY:?set KL_SECRET_KEY in your .env file}
+      KL_AUTH_MODE: ${KL_AUTH_MODE:-local}
+      KL_SECURE_COOKIES: ${KL_SECURE_COOKIES:-0}
+      KL_THREADS: ${KL_THREADS:-8}
+      # Seed the first admin account (JSON array). See .env.example.
+      KL_LOCAL_USERS: ${KL_LOCAL_USERS:-}
+    volumes:
+      - tracehost-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  tracehost-data:

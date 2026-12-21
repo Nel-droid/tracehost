@@ -8,20 +8,20 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#050810;--bg2:#080d18;--side:#070b15;--surf:#0c1220;--sf2:#111828;--sf3:#161f32;
-  --glass:rgba(12,18,32,.75);--gb:rgba(255,255,255,.05);
-  --ink:#edf1fa;--muted:#8694b4;--faint:#586888;--dim:#3a4868;
-  --ln:#141c2e;--ln2:#1a2440;--ln3:#243050;
+  --bg:#111827;--bg2:#0d1420;--side:#111827;--surf:#1f2937;--sf2:#26324a;--sf3:#2d3a54;
+  --glass:#1f2937;--gb:#374151;
+  --ink:#f3f4f6;--muted:#9ca3af;--faint:#6b7280;--dim:#4b5563;
+  --ln:#374151;--ln2:#4b5563;--ln3:#6b7280;
   --ac:#6366f1;--ac2:#818cf8;--ac3:#a5b4fc;--acW:rgba(99,102,241,.12);
   --cy:#2dd4bf;--vio:#a78bfa;--rose:#fb7185;--amb:#fbbf24;
   --ok:#34d399;--okW:rgba(52,211,153,.10);
   --warn:#fbbf24;--warnW:rgba(251,191,36,.10);
   --err:#fb7185;--errW:rgba(251,113,133,.10);
   --mark:#fde047;
-  --r:14px;--rs:10px;--sw:256px;
-  --sh:0 2px 8px rgba(0,0,0,.35),0 12px 36px rgba(0,0,0,.4);
-  --ss:0 1px 3px rgba(0,0,0,.28);
-  --grid:rgba(134,148,180,.06);
+  --r:7px;--rs:5px;--sw:248px;--sw-c:64px;
+  --sh:0 1px 2px rgba(0,0,0,.2),0 2px 6px rgba(0,0,0,.18);
+  --ss:0 1px 2px rgba(0,0,0,.15);
+  --grid:rgba(156,163,175,.06);
   color-scheme:dark;
 }
 html[data-theme="light"]{
@@ -49,23 +49,37 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 
 /* === LAYOUT === */
 .app{display:flex;height:100vh;overflow:hidden}
-.side{width:var(--sw);background:var(--side);border-right:1px solid var(--ln);display:flex;flex-direction:column;flex-shrink:0;overflow:hidden;z-index:10}
+.side{width:var(--sw);background:var(--side);border-right:1px solid var(--ln);display:flex;flex-direction:column;flex-shrink:0;overflow:hidden;z-index:10;transition:width .16s ease}
+.side.collapsed{width:var(--sw-c)}
 .main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
 
 /* === SIDEBAR === */
-.logo{display:flex;align-items:center;gap:11px;padding:18px 16px 14px}
-.logo .ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:linear-gradient(135deg,var(--ac),var(--vio));box-shadow:0 4px 18px rgba(99,102,241,.35)}
-.logo .ic svg{width:20px;height:20px;color:#fff}
-.logo .t{font-weight:900;font-size:15px;line-height:1.15;letter-spacing:.01em}
-.logo .t span{font-weight:500;color:var(--muted);font-size:13px;letter-spacing:0}
-.logo .s{font-size:9px;color:var(--dim);font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-top:2px}
-.snav{flex:1;overflow-y:auto;padding:6px 10px 10px}
+.logo{display:flex;align-items:center;gap:11px;padding:16px 14px;position:relative}
+.side.collapsed .logo{flex-direction:column;justify-content:center;gap:8px;padding:14px 0 10px}
+.logo .ic{width:32px;height:32px;border-radius:var(--rs);display:grid;place-items:center;background:var(--ac);box-shadow:none;flex-shrink:0}
+.logo .ic svg{width:18px;height:18px;color:#fff}
+.logo .t{font-weight:800;font-size:14px;line-height:1.15;letter-spacing:-.005em}
+.logo .t span{font-weight:500;color:var(--muted);font-size:12.5px;letter-spacing:0}
+.logo .s{font-size:8.5px;color:var(--dim);font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-top:2px}
+.sctog{margin-left:auto;width:22px;height:22px;border-radius:5px;border:1px solid var(--ln);background:var(--surf);color:var(--faint);display:grid;place-items:center;cursor:pointer;flex-shrink:0;transition:all .12s}
+.sctog:hover{color:var(--ink);border-color:var(--ln2)}
+.sctog svg{width:12px;height:12px;transition:transform .16s}
+.side.collapsed .sctog{display:none}
+.logo-expand{display:none}
+.side.collapsed .logo-expand{display:grid!important;width:22px;height:22px;margin:0 auto;border-radius:5px;border:1px solid var(--ln);background:var(--surf);color:var(--faint);place-items:center;cursor:pointer}
+.side.collapsed .logo-expand:hover{color:var(--ink);border-color:var(--ln2)}
+.logo-expand svg{width:11px;height:11px;transform:rotate(180deg)}
+.snav{flex:1;overflow-y:auto;overflow-x:hidden;padding:6px 10px 10px}
+.side.collapsed .snav{padding:6px 8px 10px}
 .snav .g{margin-top:16px}.snav .g:first-child{margin-top:2px}
-.snav h4{font-size:9px;text-transform:uppercase;letter-spacing:.14em;color:var(--dim);font-weight:800;margin:0 10px 8px}
+.snav h4{font-size:9px;text-transform:uppercase;letter-spacing:.14em;color:var(--dim);font-weight:800;margin:0 10px 8px;white-space:nowrap}
+.side.collapsed .hide-c{display:none!important}
 .ni{display:flex;align-items:center;gap:9px;padding:8px 11px;border-radius:var(--rs);cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:500;transition:all .12s;position:relative}
+.side.collapsed .ni{justify-content:center;padding:9px}
 .ni:hover{background:var(--surf);color:var(--ink)}
 .ni.on{background:var(--acW);color:var(--ac2);font-weight:600}
 .ni.on::before{content:"";position:absolute;left:-10px;top:6px;bottom:6px;width:3px;border-radius:0 3px 3px 0;background:var(--ac)}
+.side.collapsed .ni.on::before{left:0}
 .ni svg{width:15px;height:15px;flex-shrink:0;opacity:.7}.ni.on svg{opacity:1}
 .ni .lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ni .ct{font-size:10px;color:var(--faint);background:var(--sf2);border-radius:20px;padding:2px 7px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -82,17 +96,19 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .ditem .dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
 .ditem .dot.online{background:var(--ok);box-shadow:0 0 5px rgba(52,211,153,.5)}.ditem .dot.idle{background:var(--warn)}.ditem .dot.offline{background:var(--err);opacity:.45}
 .sfoot{padding:12px;border-top:1px solid var(--ln)}
+.side.collapsed .sfoot{padding:12px 8px}
 .policy{display:flex;gap:7px;align-items:flex-start;font-size:9.5px;color:var(--muted);background:var(--surf);border:1px solid var(--ln);border-radius:var(--rs);padding:9px 10px;line-height:1.5}
 .policy svg{width:13px;height:13px;color:var(--ok);flex-shrink:0;margin-top:1px}
 /* user session */
 .user-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;margin-bottom:8px;background:var(--sf2);border:1px solid var(--ln);border-radius:var(--rs)}
+.side.collapsed .user-bar{padding:8px;justify-content:center}
 .user-bar .uav{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--vio));display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px;flex-shrink:0}
 .user-bar .uinfo{flex:1;min-width:0}
 .user-bar .uname{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-bar .urole{font-size:9px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
 .logout-btn{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:7px;margin-top:6px;border:1px solid var(--ln);background:var(--surf);border-radius:var(--rs);cursor:pointer;color:var(--muted);font-size:10.5px;font-weight:600;transition:.12s;font-family:inherit}
 .logout-btn:hover{background:var(--sf2);color:var(--ink);border-color:var(--ln2)}
-.logout-btn svg{width:13px;height:13px}
+.logout-btn svg{width:13px;height:13px;flex-shrink:0}
 /* per-device nav tree */
 .dev-group{margin-bottom:4px}
 .dev-head{display:flex;align-items:center;gap:8px;padding:7px 11px;border-radius:var(--rs);cursor:pointer;color:var(--muted);font-size:12px;font-weight:600;transition:all .12s;width:100%;border:0;background:0;text-align:left;font-family:inherit}
@@ -113,7 +129,11 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 /* === TOPBAR === */
 .top{display:flex;align-items:center;gap:12px;padding:12px 22px;border-bottom:1px solid var(--ln);background:var(--bg2)}
 .top .burger{display:none;width:34px;height:34px;border:1px solid var(--ln);background:var(--surf);border-radius:var(--rs);cursor:pointer;color:var(--ink);place-items:center}
-.top h1{font-size:17px;font-weight:800;letter-spacing:-.02em}.top .sub{font-size:11px;color:var(--muted);margin-top:1px;font-weight:500}
+.crumb{display:flex;align-items:center;gap:6px;font-size:13px}
+.crumb span{color:var(--faint);font-weight:600}
+.crumb svg{color:var(--dim);flex-shrink:0}
+.crumb b{font-size:15px;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
+.top .sub{font-size:11px;color:var(--muted);margin-top:3px;font-weight:500}
 .top .spacer{flex:1}
 .rmeta{font-size:10px;color:var(--dim);font-weight:500;white-space:nowrap}
 .lpill{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:650;color:var(--ok);background:var(--okW);border-radius:20px;padding:4px 11px}
@@ -141,6 +161,15 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .sec{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
 .sec .h{font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.12em;white-space:nowrap}
 .sec .ln{flex:1;height:1px;background:var(--ln)}.sec .meta{font-size:10px;color:var(--faint);font-weight:500;white-space:nowrap}
+.sec-ic{width:22px;height:22px;border:1px solid var(--ln);background:var(--surf);border-radius:5px;color:var(--faint);display:grid;place-items:center;cursor:pointer;flex-shrink:0;transition:all .12s}
+.sec-ic:hover{color:var(--ink);border-color:var(--ln2);background:var(--sf2)}
+.sec-ic svg{width:11px;height:11px;transition:transform .18s}
+.sec-ic.collapsed svg{transform:rotate(-90deg)}
+.sec-body{overflow:hidden;max-height:4000px;transition:max-height .25s ease,opacity .2s ease;opacity:1}
+.sec-body.collapsed{max-height:0;opacity:0}
+.pol-tab{padding:8px 14px;border:0;background:0;color:var(--faint);font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit;border-bottom:2px solid transparent;margin-bottom:-1px;transition:all .12s}
+.pol-tab:hover{color:var(--muted)}
+.pol-tab.on{color:var(--ac2);border-bottom-color:var(--ac)}
 
 /* === KPI TILES 3+2 === */
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px;animation:fadeUp .35s ease both}
@@ -312,8 +341,8 @@ details.adv>summary::-webkit-details-marker{display:none}details.adv[open]>summa
 .more .ec{font-size:10.5px;color:var(--faint);font-weight:500}.hidden{display:none!important}
 
 /* back to top */
-.btt{position:fixed;bottom:20px;right:68px;width:34px;height:34px;border-radius:50%;background:var(--ac);color:#fff;border:0;cursor:pointer;display:grid;place-items:center;box-shadow:0 2px 12px rgba(99,102,241,.4);opacity:0;pointer-events:none;transition:all .2s;z-index:50}
-.btt.show{opacity:1;pointer-events:auto}.btt:hover{transform:translateY(-2px);box-shadow:0 4px 20px rgba(99,102,241,.5)}.btt:active{transform:scale(.9)}
+.btt{position:fixed;bottom:20px;right:68px;width:34px;height:34px;border-radius:50%;background:var(--ac);color:#fff;border:0;cursor:pointer;display:grid;place-items:center;box-shadow:var(--ss);opacity:0;pointer-events:none;transition:all .2s;z-index:50}
+.btt.show{opacity:1;pointer-events:auto}.btt:hover{transform:translateY(-2px);box-shadow:var(--sh)}.btt:active{transform:scale(.9)}
 .btt svg{width:16px;height:16px}
 
 /* table */
@@ -435,7 +464,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 .spin-ic{animation:spin 1s linear infinite;width:12px;height:12px}
 /* keyboard shortcut overlay */
 .kb-help{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;display:grid;place-items:center;animation:fadeUp .15s ease;backdrop-filter:blur(4px)}
-.kb-card{background:var(--surf);border:1px solid var(--ln2);border-radius:14px;padding:22px 26px;min-width:340px;max-width:440px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.kb-card{background:var(--surf);border:1px solid var(--ln2);border-radius:var(--r);padding:22px 26px;min-width:340px;max-width:440px;box-shadow:var(--sh)}
 .kb-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--ln)}
 .kb-head b{font-size:14px;font-weight:700;color:var(--ink)}
 .kb-head button{background:none;border:0;color:var(--muted);font-size:22px;cursor:pointer;line-height:1;padding:0 4px}
@@ -485,8 +514,9 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 .topo-link.active{stroke-dasharray:5 5}
 .bell-shake svg{animation:bellShake .6s ease}
 .dfooter{text-align:center;padding:18px 0 6px;font-size:9px;color:var(--dim);letter-spacing:.04em}
-@media(max-width:1040px){.charts{grid-template-columns:1fr}.charts .wide{grid-column:auto}.tiles{grid-template-columns:repeat(2,1fr)}.tiles2{grid-template-columns:1fr}}
-@media(max-width:860px){.side{position:fixed;top:0;bottom:0;left:0;width:var(--sw);z-index:40;transform:translateX(-100%);transition:transform .22s;box-shadow:var(--sh)}html.navopen .side{transform:translateX(0)}.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:35;display:none}html.navopen .scrim{display:block}.top .burger{display:grid}.entry{grid-template-columns:1fr}.kbh{display:none}.rmeta{display:none}.atbar{padding:7px 14px;overflow-x:auto}.tiles{grid-template-columns:1fr}.tiles2{grid-template-columns:1fr}.scroll{padding:14px 14px 48px}.heatmap{font-size:7px;gap:1px}.replay-controls select{max-width:70px}.dbar{grid-template-columns:1fr}.cc .cc-row{flex-direction:column}.cc .cc-meta{width:100%}.srow{flex-direction:column}.srch{min-width:0}}
+.charts.overview-charts{grid-template-columns:320px 1fr}
+@media(max-width:1040px){.charts{grid-template-columns:1fr}.charts .wide{grid-column:auto}.tiles{grid-template-columns:repeat(2,1fr)}.tiles2{grid-template-columns:1fr}.charts.overview-charts{grid-template-columns:1fr}}
+@media(max-width:860px){.side,.side.collapsed{position:fixed;top:0;bottom:0;left:0;width:var(--sw);z-index:40;transform:translateX(-100%);transition:transform .22s;box-shadow:var(--sh)}.side.collapsed .hide-c{display:revert!important}.side.collapsed .logo-expand{display:none!important}.side.collapsed .sctog{display:grid!important}html.navopen .side{transform:translateX(0)}.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:35;display:none}html.navopen .scrim{display:block}.top .burger{display:grid}.entry{grid-template-columns:1fr}.kbh{display:none}.rmeta{display:none}.atbar{padding:7px 14px;overflow-x:auto}.tiles{grid-template-columns:1fr}.tiles2{grid-template-columns:1fr}.scroll{padding:14px 14px 48px}.heatmap{font-size:7px;gap:1px}.replay-controls select{max-width:70px}.dbar{grid-template-columns:1fr}.cc .cc-row{flex-direction:column}.cc .cc-meta{width:100%}.srow{flex-direction:column}.srch{min-width:0}}
 @media(max-width:480px){.top h1{font-size:14px}.top{padding:10px 14px;gap:8px}.atbar .ab{padding:4px 8px;font-size:9.5px}.tile .v{font-size:24px}.replay-screen{font-size:11px;padding:12px}.alrt{flex-direction:column;gap:8px}.alrt .a-icon{width:28px;height:28px}.alrt .a-meta{flex-wrap:wrap;gap:6px}.a-note-input{flex-direction:column}.a-note-field{width:100%}.tw{overflow-x:auto}table{min-width:600px}.clip-tabs,.clip-tabs2{flex-wrap:wrap}}
 /* print styles for executive summary */
 @media print{.side,.top,.atbar,.btt,.toasts,.kbh,.scrim,.logout-btn,.user-bar,.policy,.sfoot,.ab,.btn{display:none!important}.app{display:block}.main{display:block}.scroll{overflow:visible;padding:20px}.tile{box-shadow:none;border:1px solid #ddd;print-color-adjust:exact;-webkit-print-color-adjust:exact}.card{box-shadow:none;border:1px solid #ddd}}
@@ -495,30 +525,43 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </head>
 <body>
 <div class="app">
-<aside class="side">
-<div class="logo"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5"/><circle cx="12" cy="12" r="3" fill="none"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></div><div><div class="t">Sentinel <span>Console</span></div><div class="s">Network Monitor</div></div></div>
-<nav class="snav">
-<div class="g"><h4>Overview</h4>
-<div class="ni on" data-scope="all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="lb">Dashboard</span><span class="ct" id="c-all">0</span></div>
-<div class="ni" data-scope="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span class="lb">Alert Center</span><span class="ct" id="c-alerts" style="background:var(--errW);color:var(--err)">0</span></div>
-<div class="ni" data-scope="clipboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="lb">Clipboard</span><span class="ct" id="c-clip">0</span></div>
-<div class="ni" data-scope="summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg><span class="lb">Executive Summary</span></div>
-<div class="ni" data-scope="policies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="lb">Policies</span></div>
-<div class="ni" data-scope="audit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span class="lb">Audit Log</span></div>
+<aside class="side" id="side">
+<div class="logo">
+<div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5"/><circle cx="12" cy="12" r="3" fill="none"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></div>
+<div class="hide-c"><div class="t">Sentinel <span>Console</span></div><div class="s">Network Monitor</div></div>
+<button class="sctog hide-c" id="sctog" title="Collapse sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg></button>
+<button class="logo-expand" id="logo-expand" title="Expand sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg></button>
 </div>
-<div class="g"><h4>Devices <span id="dct" style="font-size:9px;color:var(--dim);font-weight:600">0</span></h4>
+<nav class="snav">
+<div class="g"><h4 class="hide-c">Overview</h4>
+<div class="ni on" data-scope="all" title="Dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="lb hide-c">Dashboard</span><span class="ct hide-c" id="c-all">0</span></div>
+<div class="ni" data-scope="alerts" title="Alert Center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span class="lb hide-c">Alert Center</span><span class="ct hide-c" id="c-alerts" style="background:var(--errW);color:var(--err)">0</span></div>
+<div class="ni" data-scope="clipboard" title="Clipboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="lb hide-c">Clipboard</span><span class="ct hide-c" id="c-clip">0</span></div>
+<div class="ni" data-scope="summary" title="Executive Summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg><span class="lb hide-c">Executive Summary</span></div>
+<div class="ni" data-scope="timeline" title="Timeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg><span class="lb hide-c">Timeline</span></div>
+<div class="ni" data-scope="appusage" title="App Usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg><span class="lb hide-c">App Usage</span></div>
+<div class="ni" data-scope="policies" title="Policies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="lb hide-c">Policies</span></div>
+<div class="ni" data-scope="audit" title="Audit Log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span class="lb hide-c">Audit Log</span></div>
+</div>
+<div class="g"><h4 class="hide-c">System</h4>
+<div class="ni" data-scope="system" title="Agents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10" r="2"/></svg><span class="lb hide-c">Agents</span></div>
+<div class="ni" data-scope="users" title="Users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="lb hide-c">Users</span></div>
+<div class="ni" data-scope="orgsettings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lb hide-c">Settings</span></div>
+<div class="ni" data-scope="integrations" title="Integrations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 7a2 2 0 0 1 2-2h2M4 7v10a2 2 0 0 0 2 2h2"/><path d="M14 5h4a2 2 0 0 1 2 2v4"/><circle cx="17" cy="16" r="3"/><path d="M19.5 18.5L22 21"/></svg><span class="lb hide-c">Integrations</span></div>
+</div>
+<div class="g hide-c" id="devices-group"><h4>Devices <span id="dct" style="font-size:9px;color:var(--dim);font-weight:600">0</span></h4>
 <div id="dev-nav"></div>
 </div>
 </nav>
 <div class="sfoot">
-<div class="user-bar" id="user-bar" style="display:none"><div class="uav" id="uav">?</div><div class="uinfo"><div class="uname" id="uname">User</div><div class="urole">Authenticated</div></div></div>
-<button class="logout-btn" id="chpw-btn" style="display:none" onclick="document.getElementById('chpw-modal').style.display='flex'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Change Password</button>
-<button class="logout-btn" id="logout-btn" style="display:none" onclick="window.location='/logout'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Sign out</button>
-<div class="policy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span>Consented policy-based monitoring. All data stays on-premises.</span></div></div>
+<div class="user-bar" id="user-bar" style="display:none"><div class="uav" id="uav">?</div><div class="uinfo hide-c"><div class="uname" id="uname">User</div><div class="urole">Authenticated</div></div></div>
+<button class="logout-btn" id="chpw-btn" style="display:none" title="Change Password" onclick="document.getElementById('chpw-modal').style.display='flex'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="lb hide-c">Change Password</span></button>
+<button class="logout-btn" id="logout-btn" style="display:none" title="Sign out" onclick="window.location='/logout'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span class="lb hide-c">Sign out</span></button>
+<div class="policy hide-c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span>Consented policy-based monitoring. All data stays on-premises.</span></div></div>
 </aside>
 <!-- POLICY EDIT MODAL -->
 <div id="pol-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
-<div style="background:var(--surf);border:1px solid var(--ln);border-radius:14px;padding:28px 24px;width:440px;max-width:90vw;box-shadow:0 8px 40px rgba(0,0,0,.4)">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:var(--r);padding:28px 24px;width:440px;max-width:90vw;box-shadow:var(--sh)">
 <h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)" id="pol-modal-title">New Policy</h3>
 <div id="pol-modal-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
 <input type="hidden" id="pol-edit-id" value="">
@@ -542,7 +585,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </div>
 <!-- PASSWORD CHANGE MODAL -->
 <div id="chpw-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
-<div style="background:var(--surf);border:1px solid var(--ln);border-radius:14px;padding:28px 24px;width:360px;max-width:90vw;box-shadow:0 8px 40px rgba(0,0,0,.4)">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:var(--r);padding:28px 24px;width:360px;max-width:90vw;box-shadow:var(--sh)">
 <h3 style="margin:0 0 4px;font-size:16px;font-weight:800;color:var(--ink)">Change Password</h3>
 <p style="margin:0 0 18px;font-size:11px;color:var(--muted)">Enter your current password and choose a new one (min 8 characters).</p>
 <div id="chpw-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
@@ -561,7 +604,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </div>
 <div class="scrim" id="scrim"></div>
 <div class="main">
-<div class="top"><button class="burger" id="burger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><div><h1 id="pgt">Dashboard</h1><div class="sub" id="pgs">All monitored endpoints</div></div><div class="spacer"></div><span class="rmeta" id="rmeta">Updated just now</span><span class="lpill"><span class="dot"></span>Live</span><div class="sepv"></div><button class="tb" id="ref" title="Refresh (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button><button class="tb" id="vbtn" title="Table view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button><button class="tb" id="thm" title="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></div>
+<div class="top"><button class="burger" id="burger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><div><div class="crumb"><span>Dashboards</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="10" height="10"><path d="M9 18l6-6-6-6"/></svg><b id="pgt">Dashboard</b></div><div class="sub" id="pgs">All monitored endpoints</div></div><div class="spacer"></div><span class="rmeta" id="rmeta">Updated just now</span><span class="lpill"><span class="dot"></span>Live</span><div class="sepv"></div><button class="tb" id="ref" title="Refresh (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button><button class="tb" id="vbtn" title="Table view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button><button class="tb" id="thm" title="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></div>
 <div class="atbar"><span class="tl">Admin</span><button class="ab" id="xxlsx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Excel</button><button class="ab" id="xpdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>PDF</button><button class="ab" id="xcsv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>CSV</button><button class="ab red" id="xpurge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Purge</button><button class="ab red" id="xrdev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M9 10l6 0"/></svg>Remove Device</button><button class="ab" id="xclear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3l7 8v5l4 2v-7l7-8z"/></svg>Clear Filters</button><button class="ab" id="xnoise" title="Show/hide system noise like Alt+Tab, modifier keys, empty records"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Show Noise</button><div style="flex:1"></div><span style="font-size:9px;color:var(--dim);font-weight:600" id="xinfo"></span></div>
 <div class="scroll" id="scroll">
 <div class="conn-ban" id="cban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span id="ctxt">Can't reach server — retrying…</span></div>
@@ -570,6 +613,12 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <!-- 3+2 tiles -->
 <div class="tiles"><div class="tile c1 skel"><div class="tic" style="background:var(--acW);color:var(--ac)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div><div class="k">Keystrokes</div><div class="v" id="tk">-</div><div class="d" id="tkd">records</div><div class="spark" id="spk"></div></div><div class="tile c2 skel"><div class="tic" style="background:rgba(167,139,250,.1);color:var(--vio)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></div><div class="k">Clipboard</div><div class="v" id="tcl">-</div><div class="d">copy/paste events</div><div class="spark" id="spcl"></div></div><div class="tile c3 skel"><div class="tic" style="background:var(--okW);color:var(--ok)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div><div class="k">Devices Online</div><div class="v" id="ton">-</div><div class="d" id="tond">enrolled</div></div></div>
 <div class="tiles2"><div class="tile c4 skel"><div class="tic" style="background:var(--warnW);color:var(--warn)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg></div><div class="k">Activity Today</div><div class="v" id="ttd">-</div><div class="d"><span id="ttr" class="trend flat">-</span> vs yesterday</div></div><div class="tile c5 skel" style="--err:#fb7185" id="tcred"><div class="tic" style="background:var(--errW);color:var(--err)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div><div class="k">Credentials Found</div><div class="v" id="tcredv">-</div><div class="d" id="tcredd">passwords &amp; keys detected</div></div></div>
+<!-- OVERVIEW CHARTS: composition donut + who's-at-risk ranking -->
+<div class="sec"><span class="h">Overview</span><span class="ln"></span><span class="meta">app usage &amp; risk exposure</span></div>
+<div class="charts overview-charts" style="margin-bottom:22px">
+  <div class="card" style="padding:18px"><div class="ch"><div><div class="ct">Top Applications</div><div class="cs" id="donut-sub">Most used apps across all devices</div></div></div><div id="donut-wrap" style="display:flex;align-items:center;gap:18px;padding:6px 0 0"></div></div>
+  <div class="card" style="padding:18px"><div class="ch"><div><div class="ct">Who's at Risk</div><div class="cs">Devices ranked by current risk score</div></div></div><div id="risk-rank" style="padding:4px 0 0"></div></div>
+</div>
 <!-- LIVE FEED + TOPOLOGY STRIP -->
 <div class="sec"><span class="h">Live Activity</span><span class="ln"></span><span class="meta" id="feed-meta">last 10 min &middot; <span class="live-dot"></span> streaming</span></div>
 <div class="card" style="margin-bottom:22px;padding:0;animation:fadeUp .4s ease both;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:0">
@@ -627,6 +676,10 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div class="tile" style="border-left:3px solid var(--ac)"><div class="k">Medium</div><div class="v" id="a-med" style="color:var(--ac);font-size:24px">0</div></div>
 <div class="tile"><div class="k">Total Unacked</div><div class="v" id="a-unack" style="font-size:24px">0</div></div>
 </div>
+<div class="card" style="padding:16px 18px;margin-bottom:16px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px">Risk Breakdown</div>
+<div id="risk-breakdown"></div>
+</div>
 <div id="bulk-bar" class="bulk-bar hidden"><span class="bb-count">0 selected</span><button class="ab" onclick="ackSelected()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>Acknowledge selected</button><button class="ab" onclick="clearSel()">Clear</button></div><div id="alert-list"></div>
 </div>
 <!-- EXECUTIVE SUMMARY -->
@@ -637,17 +690,210 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div class="tile" style="border-left:3px solid var(--err)"><div class="k">Security Alerts</div><div class="v" id="sum-alerts" style="font-size:28px;color:var(--err)">0</div><div class="d" id="sum-crit">0 critical, 0 high</div></div>
 <div class="tile c3"><div class="k">Risk Level</div><div class="v" id="sum-risk" style="font-size:22px">LOW</div><div class="d" id="sum-riskd">No credential violations detected</div></div>
 </div>
+<div class="charts overview-charts" style="margin-bottom:16px">
+  <div class="card" style="padding:18px"><div class="ch"><div><div class="ct">Alert Severity Mix</div><div class="cs">Unacknowledged alerts by severity</div></div></div><div id="sum-donut-wrap" style="display:flex;align-items:center;gap:18px;padding:6px 0 0"></div></div>
+  <div class="card" style="padding:18px"><div class="ch"><div><div class="ct">Overall Risk</div><div class="cs">Highest device risk score across the fleet</div></div></div><div id="sum-gauge-wrap" style="display:flex;align-items:center;gap:18px;padding:6px 0 0"></div></div>
+</div>
 <div class="card" style="margin-bottom:16px;padding:18px"><div class="ct" style="margin-bottom:10px">Key Findings</div><div id="sum-findings" style="font-size:12px;color:var(--muted);line-height:1.8"></div></div>
 <div class="card" style="margin-bottom:16px;padding:18px"><div class="ct" style="margin-bottom:10px">Recommendations</div><div id="sum-recs" style="font-size:12px;color:var(--muted);line-height:1.8"></div></div>
 </div>
 <!-- POLICIES -->
 <div id="policies-panel" class="hidden">
 <div class="sec"><span class="h">Policy Engine</span><span class="ln"></span><span class="meta">detection rules & DLP patterns</span></div>
+<div class="card" style="padding:16px 18px;margin-bottom:16px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px">Severity Distribution</div>
+<div id="pol-sev-breakdown"></div>
+</div>
+<div style="display:flex;gap:4px;border-bottom:1px solid var(--ln);margin-bottom:14px" id="pol-sevtabs">
+<button class="pol-tab on" data-sev="">All</button><button class="pol-tab" data-sev="critical">Critical</button><button class="pol-tab" data-sev="high">High</button><button class="pol-tab" data-sev="medium">Medium</button><button class="pol-tab" data-sev="low">Low</button>
+</div>
 <div style="padding:0 0 12px;display:flex;gap:8px;align-items:center">
 <button class="ab" id="add-policy-btn" onclick="openPolicyModal()" style="background:#6366f1;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M12 5v14M5 12h14"/></svg>New Policy</button>
 <span style="font-size:10px;color:var(--dim);font-weight:600" id="pol-count"></span>
 </div>
 <div id="policies-list"></div>
+</div>
+<!-- ACTIVITY TIMELINE -->
+<div id="timeline-panel" class="hidden">
+<div class="sec"><span class="h">Activity Timeline</span><span class="ln"></span><span class="meta" id="tl-meta">select a device</span></div>
+<div style="display:flex;gap:8px;padding:0 0 12px;align-items:center;flex-wrap:wrap">
+<select id="tl-machine" onchange="loadTimeline()" style="padding:7px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:11px;font-family:inherit;min-width:140px"><option value="">Select device…</option></select>
+<input type="date" id="tl-date" onchange="loadTimeline()" style="padding:7px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:11px;font-family:inherit">
+<span style="font-size:10px;color:var(--dim);font-weight:600" id="tl-total"></span>
+</div>
+<div id="tl-chart" style="padding:0 0 16px"></div>
+<div id="tl-list"></div>
+</div>
+<!-- APP USAGE -->
+<div id="appusage-panel" class="hidden">
+<div class="sec"><span class="h">App Usage</span><span class="ln"></span><span class="meta" id="au-meta">last 7 days</span></div>
+<div style="display:flex;gap:8px;padding:0 0 12px;align-items:center;flex-wrap:wrap">
+<select id="au-machine" onchange="loadAppUsage()" style="padding:7px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:11px;font-family:inherit;min-width:140px"><option value="">All devices</option></select>
+<select id="au-days" onchange="loadAppUsage()" style="padding:7px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:11px;font-family:inherit">
+<option value="1">Today</option><option value="7" selected>7 days</option><option value="14">14 days</option><option value="30">30 days</option>
+</select>
+<span style="font-size:10px;color:var(--dim);font-weight:600" id="au-total"></span>
+</div>
+<div id="au-chart" style="padding:0 0 16px"></div>
+<div id="au-list"></div>
+</div>
+<!-- SYSTEM / AGENTS -->
+<div id="system-panel" class="hidden">
+<div class="sec"><span class="h">System</span><span class="ln"></span><span class="meta">agent enrollment & tokens</span></div>
+<div style="padding:0 0 12px;display:flex;gap:8px;align-items:center">
+<button class="ab" id="add-agent-btn" onclick="openAgentModal()" style="background:#6366f1;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M12 5v14M5 12h14"/></svg>Enroll Agent</button>
+<span style="font-size:10px;color:var(--dim);font-weight:600" id="agent-count"></span>
+</div>
+<div id="agents-list"></div>
+</div>
+<!-- AGENT ENROLL MODAL -->
+<div id="agent-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:var(--r);padding:28px 24px;width:420px;max-width:90vw;box-shadow:var(--sh)">
+<h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)" id="agent-modal-title">Enroll Agent</h3>
+<div id="agent-modal-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
+<div id="agent-form">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Machine Name</label>
+<input type="text" id="agent-machine" placeholder="e.g. WKSTN-04" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Label (optional)</label>
+<input type="text" id="agent-label" placeholder="e.g. Finance laptop" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:16px;box-sizing:border-box">
+<div style="display:flex;gap:8px">
+<button onclick="document.getElementById('agent-modal').style.display='none'" style="flex:1;padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Cancel</button>
+<button onclick="submitEnrollAgent()" style="flex:1;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Enroll</button>
+</div>
+</div>
+<div id="agent-token-result" style="display:none">
+<p style="font-size:11.5px;color:var(--muted);margin-bottom:10px;line-height:1.5">Save this token now — it won't be shown again. Set it as <code style="color:var(--ac2)">KL_TOKEN</code> on the agent's environment.</p>
+<div style="display:flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:9px 12px;margin-bottom:16px">
+<code id="agent-token-value" style="flex:1;font-size:11px;color:var(--ok);word-break:break-all"></code>
+<button onclick="copyText(document.getElementById('agent-token-value').textContent,this)" style="width:26px;height:26px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:var(--muted);cursor:pointer;display:grid;place-items:center;flex-shrink:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+</div>
+<button onclick="closeAgentModal()" style="width:100%;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Done</button>
+</div>
+</div>
+</div>
+<!-- USERS -->
+<div id="users-panel" class="hidden">
+<div class="sec"><span class="h">Users</span><span class="ln"></span><span class="meta">accounts & role assignment</span></div>
+<div class="card" style="padding:16px 18px;margin-bottom:16px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:10px">Role Distribution</div>
+<div id="role-breakdown"></div>
+</div>
+<div style="padding:0 0 12px;display:flex;gap:8px;align-items:center">
+<button class="ab" id="add-user-btn" onclick="openUserModal()" style="background:#6366f1;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M12 5v14M5 12h14"/></svg>New User</button>
+<span style="font-size:10px;color:var(--dim);font-weight:600" id="user-count"></span>
+</div>
+<div id="users-list"></div>
+</div>
+<!-- ORG SETTINGS -->
+<div id="orgsettings-panel" class="hidden">
+<div class="sec"><span class="h">Settings</span><span class="ln"></span><span class="meta">organization & data retention</span></div>
+<div class="card" style="padding:20px 22px;margin-bottom:16px;max-width:520px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:14px">Organization</div>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Name</label>
+<input type="text" id="org-name" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Slug (read-only)</label>
+<input type="text" id="org-slug" disabled style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--sf2);color:var(--faint);font-size:12px;font-family:inherit;margin-bottom:16px;box-sizing:border-box;cursor:not-allowed">
+<button onclick="saveOrgName()" style="padding:9px 16px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Save Name</button>
+</div>
+<div class="card" style="padding:20px 22px;max-width:520px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px">Data Retention</div>
+<p style="font-size:11.5px;color:var(--muted);margin-bottom:14px;line-height:1.5">Automatically delete keystroke/clipboard records and alerts older than this many days. Set to 0 to keep data indefinitely. Applied automatically at server startup, or on demand below.</p>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Retention Period (days)</label>
+<input type="number" id="org-retention" min="0" max="3650" placeholder="0 = keep forever" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:14px;box-sizing:border-box">
+<div style="display:flex;gap:8px">
+<button onclick="saveRetention()" style="padding:9px 16px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Save Policy</button>
+<button onclick="applyRetentionNow()" style="padding:9px 16px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Apply Now</button>
+</div>
+<div id="retention-result" style="margin-top:12px;font-size:11px;color:var(--muted)"></div>
+</div>
+</div>
+<!-- INTEGRATIONS PANEL -->
+<div id="integrations-panel" class="hidden">
+<div class="sec"><span class="h">Integrations</span><span class="ln"></span><span class="meta">webhooks & SIEM export</span></div>
+<div class="card" style="padding:20px 22px;margin-bottom:16px;max-width:760px">
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em">Webhooks</div>
+<button onclick="openWebhookModal()" style="padding:7px 14px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">+ Add Webhook</button>
+</div>
+<p style="font-size:11.5px;color:var(--muted);margin-bottom:14px;line-height:1.5">Push alerts to an external endpoint (Slack, a SIEM, an incident tool) the moment they fire. Each delivery is a JSON POST, optionally signed with HMAC-SHA256 in the <code style="color:var(--ink)">X-Tracehost-Signature</code> header.</p>
+<div id="webhook-list"><div style="font-size:11px;color:var(--faint);padding:8px 0">Loading…</div></div>
+</div>
+<div class="card" style="padding:20px 22px;max-width:760px">
+<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em">API Keys</div>
+<button onclick="openApiKeyModal()" style="padding:7px 14px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">+ New Key</button>
+</div>
+<p style="font-size:11.5px;color:var(--muted);margin-bottom:14px;line-height:1.5">Read-only keys for a SIEM to pull alerts and events. Authenticate with <code style="color:var(--ink)">Authorization: Bearer &lt;key&gt;</code> against <code style="color:var(--ink)">/api/siem/alerts</code> and <code style="color:var(--ink)">/api/siem/events</code> (cursor params <code style="color:var(--ink)">after_id</code>, <code style="color:var(--ink)">limit</code>). The full key is shown only once.</p>
+<div id="apikey-list"><div style="font-size:11px;color:var(--faint);padding:8px 0">Loading…</div></div>
+</div>
+</div>
+<!-- WEBHOOK CREATE MODAL -->
+<div id="webhook-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:var(--r);padding:28px 24px;width:440px;max-width:90vw;box-shadow:var(--sh)">
+<h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)">Add Webhook</h3>
+<div id="webhook-modal-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Payload URL</label>
+<input type="text" id="webhook-url" placeholder="https://example.com/hooks/tracehost" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Signing Secret (optional)</label>
+<input type="text" id="webhook-secret" placeholder="used to sign each delivery" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Minimum Severity</label>
+<select id="webhook-severity" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:16px;box-sizing:border-box">
+<option value="low">Low — every alert</option>
+<option value="medium">Medium and above</option>
+<option value="high">High and above</option>
+<option value="critical">Critical only</option>
+</select>
+<div style="display:flex;gap:8px">
+<button onclick="document.getElementById('webhook-modal').style.display='none'" style="flex:1;padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Cancel</button>
+<button onclick="submitCreateWebhook()" style="flex:1;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Add</button>
+</div>
+</div>
+</div>
+<!-- API KEY CREATE MODAL -->
+<div id="apikey-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:var(--r);padding:28px 24px;width:440px;max-width:90vw;box-shadow:var(--sh)">
+<h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)">New API Key</h3>
+<div id="apikey-modal-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
+<div id="apikey-form">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Name</label>
+<input type="text" id="apikey-name" placeholder="e.g. Splunk HEC pull" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:16px;box-sizing:border-box">
+<div style="display:flex;gap:8px">
+<button onclick="document.getElementById('apikey-modal').style.display='none'" style="flex:1;padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Cancel</button>
+<button onclick="submitCreateApiKey()" style="flex:1;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Create</button>
+</div>
+</div>
+<div id="apikey-reveal" style="display:none">
+<p style="font-size:11.5px;color:var(--muted);margin-bottom:10px;line-height:1.5">Copy this key now — it won't be shown again.</p>
+<div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">
+<code id="apikey-value" style="flex:1;padding:10px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;word-break:break-all"></code>
+<button onclick="copyApiKey()" style="padding:10px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">Copy</button>
+</div>
+<button onclick="closeApiKeyReveal()" style="width:100%;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Done</button>
+</div>
+</div>
+</div>
+<!-- USER CREATE MODAL -->
+<div id="user-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:var(--r);padding:28px 24px;width:400px;max-width:90vw;box-shadow:var(--sh)">
+<h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)">New User</h3>
+<div id="user-modal-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Username</label>
+<input type="text" id="user-username" placeholder="e.g. jsmith" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Display Name (optional)</label>
+<input type="text" id="user-display" placeholder="e.g. Jane Smith" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Temporary Password</label>
+<input type="text" id="user-password" placeholder="min. 8 characters" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Role</label>
+<select id="user-role" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:16px;box-sizing:border-box">
+<option value="viewer">Viewer — read-only access</option>
+<option value="analyst">Analyst — view & acknowledge alerts</option>
+<option value="admin">Admin — full control</option>
+</select>
+<div style="display:flex;gap:8px">
+<button onclick="document.getElementById('user-modal').style.display='none'" style="flex:1;padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Cancel</button>
+<button onclick="submitCreateUser()" style="flex:1;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Create</button>
+</div>
+</div>
 </div>
 <!-- AUDIT LOG -->
 <div id="audit-panel" class="hidden">
@@ -667,30 +913,42 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div class="kbh"><span><kbd>/</kbd> Search</span><span><kbd>R</kbd> Refresh</span><span><kbd>Esc</kbd> Clear</span></div>
 <div class="mbg hidden" id="delm"><div class="mdl"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Purge captured data</h3><p>Permanently removes all captured records for the selected device. Cannot be undone.</p><select id="delsel" style="width:100%;margin-bottom:14px"><option value="">All devices</option></select><div class="acts"><button class="btn gh" id="delno">Cancel</button><button class="btn red" id="delyes">Purge</button></div></div></div>
 <div class="mbg hidden" id="rdevm"><div class="mdl"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M9 10l6 0"/></svg>Remove device</h3><p>Remove a device and all its captured data. Cannot be undone.</p><select id="rdevsel" style="width:100%;margin-bottom:14px"><option value="">Select device…</option></select><div class="acts"><button class="btn gh" id="rdevno">Cancel</button><button class="btn red" id="rdevyes">Remove</button></div></div></div>
+<div class="mbg hidden" id="renm"><div class="mdl"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>Rename device</h3>
+<p style="margin-bottom:4px">Give <b id="ren-machine" style="color:var(--ink)"></b> a friendlier display name. The real hostname is kept for filtering and logs.</p>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin:12px 0 4px">Display Name</label>
+<input type="text" id="ren-input" placeholder="e.g. Finance Laptop" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:14px;box-sizing:border-box">
+<div class="acts"><button class="btn gh" id="renclear">Clear name</button><button class="btn gh" id="renno">Cancel</button><button class="btn" id="renyes">Save</button></div>
+</div></div>
 <script>
 const $=id=>document.getElementById(id),LIMIT=150;let offset=0,view="timeline",scope={machine:"",user:""},term="",records=[],sortKey="ts_end",sortDir="desc",lastRef=Date.now(),dailyCache=[];
 /* === GLOBAL PANEL STATE === */
-let currentPanel='dashboard'; /* 'dashboard' | 'alerts' | 'clipboard' | 'policies' | 'audit' */
+let currentPanel='dashboard';
 function switchPanel(panel,skipTitle){
   currentPanel=panel;
-  const panels={dashboard:'dash-content',alerts:'alert-panel',clipboard:'clip-panel',policies:'policies-panel',audit:'audit-panel',summary:'summary-panel'};
+  const panels={dashboard:'dash-content',alerts:'alert-panel',clipboard:'clip-panel',timeline:'timeline-panel',appusage:'appusage-panel',policies:'policies-panel',system:'system-panel',users:'users-panel',orgsettings:'orgsettings-panel',integrations:'integrations-panel',audit:'audit-panel',summary:'summary-panel'};
   Object.entries(panels).forEach(([k,id])=>{
     const el=$(id);if(el)el.classList.toggle('hidden',k!==panel);
   });
   /* update sidebar active state (only for overview items, device nav handles its own) */
   if(!skipTitle){
     document.querySelectorAll('.ni').forEach(x=>x.classList.remove('on'));
-    const scopeMap={dashboard:'all',alerts:'alerts',clipboard:'clipboard',policies:'policies',audit:'audit',summary:'summary'};
+    const scopeMap={dashboard:'all',alerts:'alerts',clipboard:'clipboard',timeline:'timeline',appusage:'appusage',policies:'policies',system:'system',users:'users',orgsettings:'orgsettings',integrations:'integrations',audit:'audit',summary:'summary'};
     const target=document.querySelector(`.ni[data-scope="${scopeMap[panel]}"]`);
     if(target)target.classList.add('on');
-    const titles={dashboard:['Dashboard','All monitored endpoints'],alerts:['Alert Center','Security intelligence & threat detection'],clipboard:['Clipboard','Copy/paste events across devices'],policies:['Policy Engine','Detection rules & DLP patterns'],audit:['Audit Log','Admin activity tracking'],summary:['Executive Summary','Overview for management review']};
+    const titles={dashboard:['Dashboard','All monitored endpoints'],alerts:['Alert Center','Security intelligence & threat detection'],clipboard:['Clipboard','Copy/paste events across devices'],timeline:['Activity Timeline','Hourly activity breakdown by device'],appusage:['App Usage','Application usage analytics & trends'],policies:['Policy Engine','Detection rules & DLP patterns'],system:['System','Agent enrollment & tokens'],users:['Users','Accounts & role assignment'],orgsettings:['Settings','Organization & data retention'],integrations:['Integrations','Webhooks & SIEM export'],audit:['Audit Log','Admin activity tracking'],summary:['Executive Summary','Overview for management review']};
     const[t,s]=titles[panel]||titles.dashboard;
     $('pgt').textContent=t;$('pgs').textContent=s;
   }
   /* load panel-specific data */
   if(panel==='alerts'){loadAlerts();loadAlertStats()}
   else if(panel==='clipboard'){renderClipPanel()}
+  else if(panel==='timeline'){initTimeline()}
+  else if(panel==='appusage'){initAppUsage()}
   else if(panel==='policies'){loadPolicies()}
+  else if(panel==='system'){loadAgents()}
+  else if(panel==='users'){loadUsers()}
+  else if(panel==='orgsettings'){loadOrgSettings()}
+  else if(panel==='integrations'){loadIntegrations()}
   else if(panel==='audit'){loadAudit()}
   else if(panel==='summary'){loadSummary()}
   document.documentElement.classList.remove('navopen');
@@ -866,13 +1124,117 @@ async function load(reset){if(reset){offset=0;records=[]}term=$('q').value;const
   records=records.concat(cleaned);offset+=rows.length;renderList();$('more').classList.toggle('hidden',rows.length<LIMIT);chips();loadAn()}
 async function meta(){const[m,s]=await Promise.all([api('/api/machines'),api('/api/stats')]);if(!m||!s)return;document.querySelectorAll('.tile.skel').forEach(t=>t.classList.remove('skel'));anim($('tk'),s.entries||0);anim($('tcl'),s.clipboard||0);/*last seen handled by agents*/anim($('c-all'),(s.entries||0)+(s.clipboard||0));anim($('c-clip'),s.clipboard||0);$('tkd').textContent=new Set(m.map(x=>x.user)).size+' users monitored';lastRef=Date.now();updRef();const machines=[...new Set(m.map(x=>x.machine))].filter(Boolean),users=[...new Set(m.map(x=>x.user))].filter(Boolean);const fill=(sel,it,lb)=>{const v=sel.value;sel.innerHTML=`<option value="">All ${lb}</option>`+it.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('')};fill($('fm'),machines,'devices');fill($('fu'),users,'users');$('xinfo').textContent=`${machines.length} device${machines.length!==1?'s':''} \u00b7 ${users.length} user${users.length!==1?'s':''} \u00b7 ${((s.entries||0)+(s.clipboard||0)).toLocaleString()} records`;[$('delsel'),$('rdevsel')].forEach(sel=>{sel.innerHTML='<option value="">All devices</option>';machines.forEach(mc=>sel.insertAdjacentHTML('beforeend',`<option>${esc(mc)}</option>`))});$('dct').textContent=machines.length;bind();setAct()}
 function cv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
-async function loadAn(){const p=params(),d=await api('/api/analytics?'+p);if(!d)return;dailyCache=d.daily||[];drawSpark($('spk'),dailyCache.map(x=>x.keys),cv('--ac'));drawSpark($('spcl'),dailyCache.map(x=>x.clips),cv('--vio'));drawAct(dailyCache);drawHrs(d.hour_of_day||[]);drawApps(d.top_apps||[]);anim($('ttd'),d.today||0);const tr=$('ttr'),v=d.trend_pct;if(v==null){tr.className='trend flat';tr.textContent='-'}else if(v>0){tr.className='trend up';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 15l6-6 6 6"/></svg>'+v+'%'}else if(v<0){tr.className='trend down';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6"/></svg>'+Math.abs(v)+'%'}else{tr.className='trend flat';tr.textContent='0%'}$('ansc').textContent=scope.machine?scope.machine:($('fp').value||'all devices')}
+async function loadAn(){const p=params(),d=await api('/api/analytics?'+p);if(!d)return;dailyCache=d.daily||[];drawSpark($('spk'),dailyCache.map(x=>x.keys),cv('--ac'));drawSpark($('spcl'),dailyCache.map(x=>x.clips),cv('--vio'));drawAct(dailyCache);drawHrs(d.hour_of_day||[]);drawApps(d.top_apps||[]);drawAppsDonut(d.top_apps||[]);if($('donut-sub'))$('donut-sub').textContent=scope.machine?'Most used apps on '+deviceLabel(scope.machine):'Most used apps across all devices';anim($('ttd'),d.today||0);const tr=$('ttr'),v=d.trend_pct;if(v==null){tr.className='trend flat';tr.textContent='-'}else if(v>0){tr.className='trend up';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 15l6-6 6 6"/></svg>'+v+'%'}else if(v<0){tr.className='trend down';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6"/></svg>'+Math.abs(v)+'%'}else{tr.className='trend flat';tr.textContent='0%'}$('ansc').textContent=scope.machine?scope.machine:($('fp').value||'all devices')}
 function drawAct(daily){const el=$('chact');if(!daily.length||daily.every(d=>!d.keys&&!d.clips)){el.innerHTML='<div class="chempty">No data yet</div>';return}const W=760,H=180,PL=30,PR=10,PT=10,PB=22,n=daily.length,iw=W-PL-PR,ih=H-PT-PB;const nice=niceMax(Math.max(1,...daily.map(d=>Math.max(d.keys,d.clips))));const X=i=>PL+(n<=1?iw/2:iw*i/(n-1)),Y=v=>PT+ih-ih*v/nice;const line=k=>daily.map((d,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(d[k]).toFixed(1)}`).join(' ');const area=daily.map((d,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(d.keys).toFixed(1)}`).join(' ')+` L${X(n-1).toFixed(1)} ${PT+ih} L${X(0).toFixed(1)} ${PT+ih} Z`;let g='',yl='';for(let i=0;i<=3;i++){const v=nice*i/3,y=Y(v);g+=`<line class="gridln" x1="${PL}" y1="${y}" x2="${W-PR}" y2="${y}"/>`;yl+=`<text class="axlab" x="${PL-5}" y="${y+3}" text-anchor="end">${fK(v)}</text>`}let xl='';const step=Math.ceil(n/7);daily.forEach((d,i)=>{if(i%step===0||i===n-1){const dd=new Date(d.date+'T00:00');xl+=`<text class="axlab" x="${X(i)}" y="${H-5}" text-anchor="middle">${dd.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</text>`}});let dots='';daily.forEach((d,i)=>{dots+=`<rect class="ghit" x="${X(i)-iw/n/2}" y="${PT}" width="${iw/n}" height="${ih}" fill="transparent" style="cursor:pointer" onclick="filterDay('${d.date}')"><title>${new Date(d.date+'T00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}: ${d.keys} keys, ${d.clips} clip \u2014 click to filter</title></rect><circle class="svgdot" cx="${X(i)}" cy="${Y(d.keys)}" r="3.5" fill="${cv('--ac')}" stroke="${cv('--bg')}" stroke-width="2"/>`});el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:180px"><defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${cv('--ac')}" stop-opacity=".2"/><stop offset="1" stop-color="${cv('--ac')}" stop-opacity="0"/></linearGradient></defs>${g}${yl}${xl}<path d="${area}" fill="url(#ag)"/><path class="svgline" d="${line('clips')}" stroke="${cv('--vio')}" stroke-opacity=".7" stroke-dasharray="4 3"/><path class="svgline" d="${line('keys')}" stroke="${cv('--ac')}"/>${dots}</svg>`}
 /* click day on chart to filter */
 function filterDay(date){$('fs').value=date+'T00:00';$('fe').value=date+'T23:59';load(1);toast('Filtered to '+new Date(date+'T00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}),'info',2000)}
 function drawHrs(hod){const el=$('chhrs');if(!hod.length||hod.every(v=>!v)){el.innerHTML='<div class="chempty">No data yet</div>';return}const W=340,H=160,PL=6,PR=6,PT=8,PB=18,iw=W-PL-PR,ih=H-PT-PB,mx=Math.max(1,...hod),bw=iw/24,pk=hod.indexOf(mx);let bars='';hod.forEach((v,h)=>{const bh=ih*v/mx,x=PL+bw*h+1.5,y=PT+ih-bh;bars+=`<rect class="bar" x="${x}" y="${y}" width="${bw-3}" height="${Math.max(bh,v?1.5:0)}" rx="2" fill="${h===pk?cv('--ac'):cv('--ac2')}" fill-opacity="${h===pk?1:.4}"><title>${pad(h)}:00 \u2014 ${v}</title></rect>`});let xl='';[0,6,12,18,23].forEach(h=>{xl+=`<text class="axlab" x="${PL+bw*h+bw/2}" y="${H-4}" text-anchor="middle">${pad(h)}</text>`});el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" style="height:160px">${bars}${xl}<text class="axlab" x="${PL}" y="${PT+5}">peak ${pad(pk)}:00</text></svg>`}
 function drawApps(apps){const el=$('chapps');if(!apps.length){el.innerHTML='<div class="chempty">No data yet</div>';return}const mx=Math.max(1,...apps.map(a=>a.count));el.innerHTML='<div style="padding:3px 0 5px">'+apps.slice(0,7).map(a=>{const nm=appN(a.app),c=appC(a.app);return `<div class="hbarrow"><span class="nm"><span class="ico" style="background:${c}">${esc(nm.charAt(0).toUpperCase())}</span>${esc(nm)}</span><span class="hbartrack"><span class="hbarfill" style="width:${(a.count/mx*100).toFixed(1)}%;background:${c}"></span></span><span class="vn">${a.count.toLocaleString()}</span></div>`}).join('')+'</div>'}
 function niceMax(m){const p=Math.pow(10,Math.floor(Math.log10(m))),r=m/p;return(r<=1?1:r<=2?2:r<=5?5:10)*p}function fK(v){v=Math.round(v);return v>=1000?(v/1000).toFixed(v%1000?1:0)+'k':v}
+/* === TOP APPS DONUT (aggregate, or scoped to one device via scope.machine) === */
+function drawAppsDonut(topApps){
+  const wrap=$('donut-wrap');if(!wrap)return;
+  if(!topApps||!topApps.length){wrap.innerHTML='<div class="chempty" style="padding:30px 0">No activity yet</div>';return}
+  /* top 5 apps direct-labeled; the rest fold into "Other" so a 9th app never gets a cycled hue */
+  const sorted=topApps.slice().sort((a,b)=>b.count-a.count);
+  const head=sorted.slice(0,5);
+  const otherCount=sorted.slice(5).reduce((s,a)=>s+a.count,0);
+  const segs=head.map(a=>({name:appN(a.app),count:a.count,color:appC(a.app)}));
+  if(otherCount>0)segs.push({name:'Other',count:otherCount,color:cv('--faint')});
+  const total=segs.reduce((s,x)=>s+x.count,0);
+  const r=46,cx=58,cy=58,circ=2*Math.PI*r,strokeW=16;
+  const gap=segs.length>1?2:0;
+  let offset=0,arcs='';
+  segs.forEach(s=>{
+    const len=circ*(s.count/total);
+    arcs+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="${strokeW}" stroke-dasharray="${Math.max(0,len-gap)} ${circ-len+gap}" stroke-dashoffset="${-offset}" stroke-linecap="round"/>`;
+    offset+=len;
+  });
+  const donut=`<div style="position:relative;width:116px;height:116px;flex-shrink:0">
+    <svg viewBox="0 0 116 116" width="116" height="116" style="transform:rotate(-90deg)">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${cv('--sf2')}" stroke-width="${strokeW}"/>
+      ${arcs}
+    </svg>
+    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:none">
+      <div style="font-size:20px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums">${fK(total)}</div>
+      <div style="font-size:8.5px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:.06em">events</div>
+    </div>
+  </div>`;
+  const legend=`<div style="display:flex;flex-direction:column;gap:9px;flex:1;min-width:0;max-height:140px;overflow-y:auto">${segs.map(s=>{
+    const pct=Math.round(s.count/total*100);
+    return `<div style="display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:3px;background:${s.color};flex-shrink:0"></span><span style="font-size:12px;color:var(--ink);font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.name)}">${esc(s.name)}</span><span style="font-size:11.5px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;flex-shrink:0">${pct}%</span></div>`;
+  }).join('')}</div>`;
+  wrap.innerHTML=donut+legend;
+}
+/* === GENERIC MULTI-SEGMENT DONUT (severity mix, etc.) === */
+function drawSeverityDonut(crit,high,med){
+  const wrap=$('sum-donut-wrap');if(!wrap)return;
+  const total=crit+high+med;
+  if(!total){wrap.innerHTML='<div class="chempty" style="padding:30px 0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="28" height="28" style="color:var(--ok);margin-bottom:8px"><path d="M9 12l2 2 4-4"/><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg><div>No unacknowledged alerts</div></div>';return}
+  const r=46,cx=58,cy=58,circ=2*Math.PI*r,strokeW=16;
+  const segs=[{label:'Critical',value:crit,color:cv('--err')},{label:'High',value:high,color:cv('--amb')},{label:'Medium',value:med,color:cv('--ac')}].filter(s=>s.value>0);
+  let offset=0,arcs='';
+  segs.forEach(s=>{
+    const len=circ*(s.value/total);
+    const gap=segs.length>1?2:0;
+    arcs+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="${strokeW}" stroke-dasharray="${Math.max(0,len-gap)} ${circ-len+gap}" stroke-dashoffset="${-offset}" stroke-linecap="round"/>`;
+    offset+=len;
+  });
+  const donut=`<div style="position:relative;width:116px;height:116px;flex-shrink:0">
+    <svg viewBox="0 0 116 116" width="116" height="116" style="transform:rotate(-90deg)">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${cv('--sf2')}" stroke-width="${strokeW}"/>
+      ${arcs}
+    </svg>
+    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:none">
+      <div style="font-size:20px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums">${total}</div>
+      <div style="font-size:8.5px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:.06em">alerts</div>
+    </div>
+  </div>`;
+  const legend=`<div style="display:flex;flex-direction:column;gap:9px;flex:1;min-width:0">${segs.map(s=>
+    `<div style="display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:3px;background:${s.color};flex-shrink:0"></span><span style="font-size:12px;color:var(--ink);font-weight:600;flex:1">${s.label}</span><span style="font-size:12px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums">${s.value}</span></div>`
+  ).join('')}</div>`;
+  wrap.innerHTML=donut+legend;
+}
+/* === RISK GAUGE (semi-circle) === */
+function drawRiskGauge(score,label,color){
+  const wrap=$('sum-gauge-wrap');if(!wrap)return;
+  const r=50,cx=60,cy=60,circ=Math.PI*r; /* half circumference */
+  const pct=Math.max(0,Math.min(100,score))/100;
+  const len=circ*pct;
+  const strokeW=14;
+  const arcPath=len>0?`<path d="M ${cx-r} ${cy} A ${r} ${r} 0 0 1 ${cx+r} ${cy}" fill="none" stroke="${color}" stroke-width="${strokeW}"
+      stroke-dasharray="${len} ${circ-len}" stroke-linecap="round"/>`:'';
+  const svg=`<svg viewBox="0 0 120 70" width="200" height="118" style="flex-shrink:0">
+    <path d="M ${cx-r} ${cy} A ${r} ${r} 0 0 1 ${cx+r} ${cy}" fill="none" stroke="${cv('--sf2')}" stroke-width="${strokeW}" stroke-linecap="round"/>
+    ${arcPath}
+    <text x="${cx}" y="${cy-6}" text-anchor="middle" font-size="22" font-weight="800" fill="${cv('--ink')}" font-variant-numeric="tabular-nums">${Math.round(score)}</text>
+    <text x="${cx}" y="${cy+10}" text-anchor="middle" font-size="9" font-weight="700" fill="${color}" letter-spacing="1" style="text-transform:uppercase">${label}</text>
+  </svg>`;
+  wrap.innerHTML=`<div style="flex:1;display:flex;justify-content:center">${svg}</div>`;
+}
+/* === WHO'S AT RISK RANKING === */
+function drawTopRiskDevices(){
+  const el=$('risk-rank');if(!el)return;
+  const risk=window._deviceRisk||{};
+  const rows=Object.entries(risk).map(([machine,r])=>({machine,score:r.score||0,
+    critical:r.critical||0,high:r.high||0,medium:r.medium||0})).sort((a,b)=>b.score-a.score).slice(0,6);
+  if(!rows.length||rows.every(r=>r.score===0)){
+    el.innerHTML='<div class="chempty" style="padding:30px 0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="28" height="28" style="color:var(--ok);margin-bottom:8px"><path d="M9 12l2 2 4-4"/><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg><div>No devices currently at risk</div></div>';
+    return;
+  }
+  const mx=Math.max(100,...rows.map(r=>r.score));
+  el.innerHTML=rows.map(r=>{
+    const col=r.score>=60?cv('--err'):r.score>=25?cv('--amb'):cv('--ok');
+    const label=r.score>=60?'Critical':r.score>=25?'Elevated':'Normal';
+    const pct=(r.score/mx*100).toFixed(1);
+    return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0">
+      <span style="width:110px;font-size:11.5px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0" title="${esc(r.machine)}">${esc(r.machine)}</span>
+      <span style="flex:1;height:10px;background:var(--sf2);border-radius:20px;overflow:hidden;position:relative"><span style="display:block;height:100%;width:${pct}%;background:${col};border-radius:20px;transition:width .3s ease"></span></span>
+      <span style="width:30px;text-align:right;font-size:12px;font-weight:800;color:${col};font-variant-numeric:tabular-nums">${r.score}</span>
+      <span style="width:58px;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:${col};flex-shrink:0">${label}</span>
+    </div>`;
+  }).join('');
+}
 function fAge(s){if(s==null)return'never';if(s<60)return s+'s ago';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';return Math.floor(s/86400)+'d ago'}
 async function pollAg(){const d=await api('/api/agents');if(!d)return;const ag=d.agents||[],c=d.counts||{online:0,idle:0,offline:0};agentsCache=ag;anim($('ton'),c.online);$('tond').textContent=`of ${ag.length} enrolled \u00b7 ${c.idle} idle`;$('ssum').innerHTML=`<span class="sd"><span class="pip" style="background:var(--ok)"></span>${c.online} online</span><span class="sd"><span class="pip" style="background:var(--warn)"></span>${c.idle} idle</span><span class="sd"><span class="pip" style="background:var(--err)"></span>${c.offline} offline</span>`;const bar=$('dbar');if(!ag.length){bar.innerHTML='<div class="dc offline"><span class="edot"></span><div class="einfo"><div class="en">No devices enrolled</div><div class="es">Waiting for first report\u2026</div></div></div>';return}
 bar.innerHTML=ag.map(a=>{const lab=a.status.charAt(0).toUpperCase()+a.status.slice(1),seen=a.status==='offline'?('last seen '+fAge(a.age_secs)):fAge(a.age_secs);const total=a.keys+a.clips,kpct=total?Math.round(a.keys/total*100):0,cpct=total?100-kpct:0;
@@ -881,14 +1243,15 @@ bar.innerHTML=ag.map(a=>{const lab=a.status.charAt(0).toUpperCase()+a.status.sli
   const rs=risk.score||0;const rCls=rs>=60?'risk-high':rs>=25?'risk-med':'risk-low';const rCol=rs>=60?'var(--err)':rs>=25?'var(--amb)':'var(--ok)';
   /* agent health based on last-seen lag */
   const lag=a.age_secs||0;const healthCls=lag<60?'ok':lag<300?'warn':'err';const healthLbl=lag<60?'Healthy':lag<300?'Lagging':'Stale';const healthTip=`Last report: ${fAge(lag)} ago. ${lag<60?'Agent is actively reporting.':lag<300?'Agent report lag is above normal.':'Agent has not reported in a while \u2014 check it.'}`;
-  return `<div class="dc ${a.status}" onclick="selectDev('${esc(a.machine)}')"><span class="edot"></span><div class="pulse-ring"></div><div class="einfo"><div class="en"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>${esc(a.machine)}<span class="health-pill ${healthCls}" title="${esc(healthTip)}"><span class="hpd"></span>${healthLbl}</span></div><div class="es"><b class="${a.status}">${lab}</b> \u00b7 ${seen}</div><div class="ekv"><span>${(a.keys||0).toLocaleString()} keys</span><span>${(a.clips||0).toLocaleString()} clipboard</span></div><div class="minibar"><div class="mb-k" style="width:${kpct}%"></div><div class="mb-c" style="width:${cpct}%"></div></div><div class="risk-meter"><span style="font-size:8px;color:var(--faint);font-weight:700">RISK</span><div class="risk-bar"><div class="fill" style="width:${rs}%;background:${rCol}"></div></div><span class="risk-score ${rCls}">${rs}</span></div></div></div>`}).join('');
+  const dlabel=deviceLabel(a.machine),isAliased=dlabel!==a.machine;
+  return `<div class="dc ${a.status}" onclick="selectDev('${esc(a.machine)}')"><span class="edot"></span><div class="pulse-ring"></div><div class="einfo"><div class="en"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg><span title="${isAliased?esc(a.machine):''}">${esc(dlabel)}</span><span class="health-pill ${healthCls}" title="${esc(healthTip)}"><span class="hpd"></span>${healthLbl}</span>${isAdmin()?`<button onclick="event.stopPropagation();openRenameModal('${esc(a.machine)}')" title="Rename device" style="margin-left:auto;width:20px;height:20px;border:0;background:none;color:var(--faint);cursor:pointer;display:grid;place-items:center;border-radius:5px;flex-shrink:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/></svg></button>`:''}</div><div class="es"><b class="${a.status}">${lab}</b> \u00b7 ${seen}</div><div class="ekv"><span>${(a.keys||0).toLocaleString()} keys</span><span>${(a.clips||0).toLocaleString()} clipboard</span></div><div class="minibar"><div class="mb-k" style="width:${kpct}%"></div><div class="mb-c" style="width:${cpct}%"></div></div><div class="risk-meter"><span style="font-size:8px;color:var(--faint);font-weight:700">RISK</span><div class="risk-bar"><div class="fill" style="width:${rs}%;background:${rCol}"></div></div><span class="risk-score ${rCls}">${rs}</span></div></div></div>`}).join('');
 drawTopo(ag);
 /* build per-device nav tree */
 const dn=$('dev-nav');
 dn.innerHTML=ag.map(a=>{
   const m=esc(a.machine),st=a.status,isOpen=scope.machine===a.machine;
   return `<div class="dev-group" data-dev="${m}">
-<button class="dev-head${isOpen?' open':''}" onclick="toggleDevNav(this,'${m}')"><span class="dot ${st}"></span><span class="dlb">${m}</span><span class="darr">&#9656;</span></button>
+<button class="dev-head${isOpen?' open':''}" onclick="toggleDevNav(this,'${m}')"><span class="dot ${st}"></span><span class="dlb">${esc(deviceLabel(a.machine))}</span><span class="darr">&#9656;</span></button>
 <div class="dev-subs${isOpen?' show':''}">
 <div class="dev-sub${currentPanel==='dashboard'&&scope.machine===a.machine?' on':''}" onclick="navDevPanel('${m}','activity')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Activity<span class="dct">${(a.keys||0)}</span></div>
 <div class="dev-sub${currentPanel==='alerts'&&scope.machine===a.machine?' on':''}" onclick="navDevPanel('${m}','alerts')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Alerts${(()=>{const dr=(window._deviceRisk||{})[a.machine];if(!dr)return'';const t=(dr.critical||0)+(dr.high||0)+(dr.medium||0);return t?'<span class="dct" style="background:var(--errW);color:var(--err)">'+t+'</span>':'';})()}</div>
@@ -942,7 +1305,12 @@ function bind(){
       document.querySelectorAll('.dev-subs').forEach(x=>x.classList.remove('show'));
       if(s==='alerts'){switchPanel('alerts');return}
       if(s==='clipboard'){switchPanel('clipboard');return}
+      if(s==='timeline'){switchPanel('timeline');return}
+      if(s==='appusage'){switchPanel('appusage');return}
       if(s==='policies'){switchPanel('policies');return}
+      if(s==='system'){switchPanel('system');return}
+      if(s==='users'){switchPanel('users');return}
+      if(s==='orgsettings'){switchPanel('orgsettings');return}
       if(s==='audit'){switchPanel('audit');return}
       if(s==='summary'){switchPanel('summary');return}
       /* dashboard */
@@ -962,6 +1330,11 @@ $('more').onclick=async function(){const btn=this;const orig=btn.innerHTML;btn.d
 $('vbtn').onclick=()=>{const t=view==='timeline'?'table':'timeline';$('vbtn').classList.toggle('on',t==='table');view=t;$('timeline').classList.toggle('hidden',t!=='timeline');$('tablewrap').classList.toggle('hidden',t!=='table');renderList()};
 document.querySelectorAll('th.sortable').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(sortKey===k)sortDir=sortDir==='asc'?'desc':'asc';else{sortKey=k;sortDir=k==='ts_end'?'desc':'asc'}renderList()});
 $('burger').onclick=()=>document.documentElement.classList.toggle('navopen');$('scrim').onclick=()=>document.documentElement.classList.remove('navopen');
+/* sidebar collapse */
+function setSidebarCollapsed(v){$('side').classList.toggle('collapsed',v);try{localStorage.setItem('snt-sidebar-collapsed',v?'1':'0')}catch(e){}}
+$('sctog').onclick=()=>setSidebarCollapsed(true);
+$('logo-expand').onclick=()=>setSidebarCollapsed(false);
+try{if(localStorage.getItem('snt-sidebar-collapsed')==='1')setSidebarCollapsed(true)}catch(e){}
 function setThemeIcon(){const t=document.documentElement.dataset.theme||'dark';const sun='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';const moon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';$('thm').innerHTML=t==='dark'?sun:moon;$('thm').title=t==='dark'?'Switch to light mode':'Switch to dark mode'}
 $('thm').onclick=()=>{const h=document.documentElement;h.dataset.theme=h.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('snt-theme',h.dataset.theme)}catch(e){}setThemeIcon();loadAn()};try{const s=localStorage.getItem('snt-theme');if(s)document.documentElement.dataset.theme=s}catch(e){}setThemeIcon();
 document.addEventListener('keydown',e=>{const t=document.activeElement.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'){if(e.key==='Escape'){document.activeElement.blur();e.preventDefault()}return}if(e.key==='/'){e.preventDefault();$('q').focus()}else if(e.key==='r'||e.key==='R'){e.preventDefault();$('ref').click()}else if(e.key==='Escape'){if(!$('delm').classList.contains('hidden')){$('delm').classList.add('hidden');return}if(!$('rdevm').classList.contains('hidden')){$('rdevm').classList.add('hidden');return}$('reset').click()}});
@@ -974,21 +1347,107 @@ $('xpurge').onclick=()=>$('delm').classList.remove('hidden');$('delno').onclick=
 $('delyes').onclick=async()=>{const m=$('delsel').value,url=m?'/api/records?machine='+encodeURIComponent(m):'/api/records';try{const r=await fetch(url,{method:'DELETE'});const j=await r.json();toast((j.deleted||0)+' records purged','success')}catch(e){toast('Purge failed','error')}$('delm').classList.add('hidden');meta();load(1)};
 $('xrdev').onclick=()=>$('rdevm').classList.remove('hidden');$('rdevno').onclick=()=>$('rdevm').classList.add('hidden');$('rdevm').onclick=e=>{if(e.target===$('rdevm'))$('rdevm').classList.add('hidden')};
 $('rdevyes').onclick=async()=>{const m=$('rdevsel').value;if(!m){toast('Select a device first','info');return}const url='/api/records?machine='+encodeURIComponent(m);try{const r=await fetch(url,{method:'DELETE'});const j=await r.json();toast(m+' removed ('+j.deleted+' records)','success')}catch(e){toast('Remove failed','error')}$('rdevm').classList.add('hidden');meta();load(1);pollAg()};
+/* === DEVICE RENAMING === */
+window._deviceAliases={};
+function deviceLabel(machine){return window._deviceAliases[machine]||machine}
+async function loadDeviceAliases(){try{const r=await fetch('/api/device-aliases');if(!r.ok)return;window._deviceAliases=await r.json()}catch(e){}}
+let _renameTarget='';
+function openRenameModal(machine){_renameTarget=machine;$('ren-machine').textContent=machine;$('ren-input').value=window._deviceAliases[machine]||'';$('renm').classList.remove('hidden');$('ren-input').focus()}
+$('renno').onclick=()=>$('renm').classList.add('hidden');
+$('renm').onclick=e=>{if(e.target===$('renm'))$('renm').classList.add('hidden')};
+async function saveDeviceAlias(display_name){
+  try{
+    const r=await fetch('/api/device-aliases',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({machine:_renameTarget,display_name})});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Rename failed','error');return}
+    if(d.display_name)window._deviceAliases[_renameTarget]=d.display_name;else delete window._deviceAliases[_renameTarget];
+    toast(d.display_name?'Device renamed':'Display name cleared','success');
+    $('renm').classList.add('hidden');
+    pollAg();
+  }catch(e){toast('Rename failed','error')}
+}
+$('renyes').onclick=()=>saveDeviceAlias($('ren-input').value.trim());
+$('renclear').onclick=()=>saveDeviceAlias('');
+$('ren-input').onkeydown=e=>{if(e.key==='Enter')saveDeviceAlias($('ren-input').value.trim())};
 /* session info */
-async function loadSession(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){$('user-bar').style.display='flex';$('logout-btn').style.display='flex';$('chpw-btn').style.display='flex';$('uname').textContent=d.display_name||d.username;$('uav').textContent=(d.display_name||d.username||'?').charAt(0).toUpperCase()}}catch(e){}}
+window._userRole='admin';
+function isAdmin(){return window._userRole==='admin'}
+function canManage(){return window._userRole==='admin'||window._userRole==='analyst'}
+function applyRoleUI(){
+  const adminOnly=['xpurge','xrdev','add-policy-btn','add-agent-btn'];
+  adminOnly.forEach(id=>{const el=$(id);if(el)el.style.display=isAdmin()?'':'none'});
+  const usersNav=document.querySelector('.ni[data-scope="users"]');if(usersNav)usersNav.style.display=isAdmin()?'':'none';
+  const settingsNav=document.querySelector('.ni[data-scope="orgsettings"]');if(settingsNav)settingsNav.style.display=isAdmin()?'':'none';
+  const integrationsNav=document.querySelector('.ni[data-scope="integrations"]');if(integrationsNav)integrationsNav.style.display=isAdmin()?'':'none';
+  const ackAll=$('ack-all-btn');if(ackAll)ackAll.style.display=canManage()?'':'none';
+  document.querySelectorAll('.role-badge').forEach(el=>el.remove());
+  const roleLabels={admin:'Admin',analyst:'Analyst',viewer:'Viewer'};
+  const urole=document.querySelector('.user-bar .urole');
+  if(urole)urole.textContent=roleLabels[window._userRole]||'Authenticated';
+}
+async function loadSession(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){window._userRole=d.role||'admin';window._myUsername=d.username||'';$('user-bar').style.display='flex';$('logout-btn').style.display='flex';$('chpw-btn').style.display='flex';$('uname').textContent=d.display_name||d.username;$('uav').textContent=(d.display_name||d.username||'?').charAt(0).toUpperCase();applyRoleUI()}}catch(e){}}
 async function submitPasswordChange(){const err=$('chpw-err'),ok=$('chpw-ok'),btn=$('chpw-submit');err.style.display='none';ok.style.display='none';const cur=$('chpw-cur').value,np=$('chpw-new').value,cf=$('chpw-cfm').value;if(!cur||!np||!cf){err.textContent='All fields are required.';err.style.display='block';return}if(np!==cf){err.textContent='New passwords do not match.';err.style.display='block';return}if(np.length<8){err.textContent='Password must be at least 8 characters.';err.style.display='block';return}btn.disabled=true;btn.textContent='Changing…';try{const r=await fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({current:cur,new:np,confirm:cf})});const d=await r.json();if(r.ok){ok.textContent=d.message||'Password changed.';ok.style.display='block';err.style.display='none';$('chpw-cur').value='';$('chpw-new').value='';$('chpw-cfm').value='';setTimeout(()=>{$('chpw-modal').style.display='none';ok.style.display='none'},1500)}else{err.textContent=d.error||'Failed to change password.';err.style.display='block'}}catch(e){err.textContent='Network error.';err.style.display='block'}finally{btn.disabled=false;btn.textContent='Change'}}
 loadSession();
+loadDeviceAliases();
+/* === COLLAPSIBLE WIDGET HEADERS (Teramind-style) === */
+function initCollapsibleSections(){
+  document.querySelectorAll('.sec').forEach(sec=>{
+    if(sec.querySelector('.sec-ic'))return;
+    const btn=document.createElement('button');
+    btn.className='sec-ic';btn.title='Collapse';btn.type='button';
+    btn.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>';
+    sec.appendChild(btn);
+    const body=document.createElement('div');
+    body.className='sec-body';
+    const toMove=[];
+    let node=sec.nextElementSibling;
+    while(node && !node.classList.contains('sec')){toMove.push(node);node=node.nextElementSibling}
+    if(!toMove.length)return;
+    toMove.forEach(n=>body.appendChild(n));
+    sec.parentNode.insertBefore(body,sec.nextSibling);
+    btn.onclick=()=>{body.classList.toggle('collapsed');btn.classList.toggle('collapsed')};
+  });
+}
+initCollapsibleSections();
 /* === POLICY ENGINE UI === */
 const SEV_COLORS={critical:'#f43f5e',high:'#f59e0b',medium:'#6366f1',low:'#64748b'};
 const FIELD_LABELS={text:'Text Content',window_title:'Window Title',process:'Process'};
+window._policiesCache2=[];
+window._policySevFilter='';
 async function loadPolicies(){
   try{
     const r=await fetch('/api/policies');const d=await r.json();
-    const ct=$('pol-count');if(ct)ct.textContent=`${d.filter(p=>p.enabled).length} active / ${d.length} total`;
-    const list=$('policies-list');
-    if(!d.length){list.innerHTML='<div class="empty"><div class="bi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg></div><div class="et">No policies defined</div>Create your first detection rule to get started.</div>';return}
+    window._policiesCache2=d;
+    renderPoliciesList();
+  }catch(e){toast('Failed to load policies','error')}
+}
+function renderPolicySevBreakdown(all){
+  const wrap=$('pol-sev-breakdown');if(!wrap)return;
+  const enabled=all.filter(p=>p.enabled);
+  const counts={critical:0,high:0,medium:0,low:0};
+  enabled.forEach(p=>{if(counts[p.severity]!==undefined)counts[p.severity]++});
+  const total=enabled.length;
+  if(!total){wrap.innerHTML='<div class="chempty" style="padding:10px 0">No enabled policies</div>';return}
+  const mx=Math.max(1,total);
+  wrap.innerHTML=Object.keys(counts).map(sev=>{
+    const n=counts[sev],col=SEV_COLORS[sev],pct=(n/mx*100).toFixed(1);
+    return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="width:62px;font-size:10.5px;color:var(--muted);font-weight:600;flex-shrink:0;text-transform:capitalize">${sev}</span>
+      <div style="flex:1;height:7px;background:var(--sf2);border-radius:20px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${col};border-radius:20px;transition:width .3s ease"></div></div>
+      <span style="width:28px;text-align:right;font-size:11px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums">${n}</span>
+    </div>`;
+  }).join('');
+}
+function renderPoliciesList(){
+  const all=window._policiesCache2||[];
+  const d=window._policySevFilter?all.filter(p=>p.severity===window._policySevFilter):all;
+  const ct=$('pol-count');if(ct)ct.textContent=`${all.filter(p=>p.enabled).length} active / ${all.length} total`;
+  renderPolicySevBreakdown(all);
+  const list=$('policies-list');
+  if(!d.length){list.innerHTML='<div class="empty"><div class="bi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg></div><div class="et">No policies'+(window._policySevFilter?' at this severity':' defined')+'</div>'+(window._policySevFilter?'Try a different filter.':'Create your first detection rule to get started.')+'</div>';return}
+  {
     list.innerHTML=d.map(p=>`<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--ln);opacity:${p.enabled?1:.5}">
-      <button onclick="togglePolicy(${p.id})" style="width:36px;height:20px;border-radius:10px;border:0;cursor:pointer;position:relative;background:${p.enabled?'#6366f1':'var(--sf2)'};transition:.2s;flex-shrink:0"><span style="position:absolute;top:2px;${p.enabled?'right:2px':'left:2px'};width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s"></span></button>
+      <button ${isAdmin()?`onclick="togglePolicy(${p.id})"`:'disabled'} style="width:36px;height:20px;border-radius:10px;border:0;cursor:${isAdmin()?'pointer':'default'};position:relative;background:${p.enabled?'#6366f1':'var(--sf2)'};transition:.2s;flex-shrink:0;opacity:${isAdmin()?1:.7}"><span style="position:absolute;top:2px;${p.enabled?'right:2px':'left:2px'};width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s"></span></button>
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
           <span style="font-weight:700;font-size:12.5px;color:var(--ink)">${esc(p.name)}</span>
@@ -998,13 +1457,20 @@ async function loadPolicies(){
         <div style="font-size:10.5px;color:var(--muted);margin-bottom:2px">${esc(p.description||'')}</div>
         <code style="font-size:10px;color:var(--faint);font-family:'JetBrains Mono',monospace;word-break:break-all">${esc(p.pattern)}</code>
       </div>
-      <div style="display:flex;gap:4px;flex-shrink:0">
+      ${isAdmin()?`<div style="display:flex;gap:4px;flex-shrink:0">
         <button onclick="editPolicy(${p.id})" title="Edit" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:var(--muted);cursor:pointer;font-size:10px;font-weight:600;font-family:inherit">Edit</button>
         <button onclick="deletePolicy(${p.id},'${esc(p.name).replace(/'/g,"\\'")}')" title="Delete" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:#f43f5e;cursor:pointer;font-size:10px;font-weight:600;font-family:inherit">Del</button>
-      </div>
+      </div>`:''}
     </div>`).join('');
-  }catch(e){toast('Failed to load policies','error')}
+  }
 }
+if($('pol-sevtabs'))$('pol-sevtabs').onclick=e=>{
+  const b=e.target.closest('.pol-tab');if(!b)return;
+  document.querySelectorAll('.pol-tab').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');
+  window._policySevFilter=b.dataset.sev;
+  renderPoliciesList();
+};
 let _policiesCache=[];
 function openPolicyModal(p){
   $('pol-modal-title').textContent=p?'Edit Policy':'New Policy';
@@ -1042,6 +1508,386 @@ async function togglePolicy(id){
 async function deletePolicy(id,name){
   if(!confirm('Delete policy "'+name+'"?'))return;
   try{await fetch('/api/policies/'+id,{method:'DELETE'});toast('Policy deleted','success');loadPolicies()}catch(e){toast('Delete failed','error')}
+}
+/* === ACTIVITY TIMELINE === */
+const APP_COLORS=['#6366f1','#f59e0b','#10b981','#f43f5e','#8b5cf6','#06b6d4','#ec4899','#84cc16'];
+async function initTimeline(){
+  const sel=$('tl-machine');
+  if(sel.options.length<=1){
+    try{const r=await api('/api/machines');if(r)r.forEach(m=>{const o=document.createElement('option');o.value=m.machine;o.textContent=m.machine;sel.appendChild(o)})}catch(e){}
+  }
+  if(!$('tl-date').value)$('tl-date').value=new Date().toISOString().slice(0,10);
+  if(sel.value)loadTimeline();
+}
+async function loadTimeline(){
+  const machine=$('tl-machine').value,date=$('tl-date').value;
+  if(!machine){$('tl-chart').innerHTML='';$('tl-list').innerHTML='<div class="empty"><div class="et">Select a device to view its timeline</div></div>';return}
+  try{
+    const d=await api('/api/timeline?machine='+encodeURIComponent(machine)+'&date='+date);
+    if(!d||!d.timeline){$('tl-list').innerHTML='<div class="empty"><div class="et">No data</div></div>';return}
+    const tl=d.timeline,mx=Math.max(1,...tl.map(t=>t.total));
+    const totalEvents=tl.reduce((s,t)=>s+t.total,0);
+    $('tl-total').textContent=totalEvents+' events';
+    $('tl-meta').textContent=machine+' · '+date;
+    const allApps={};tl.forEach(t=>t.apps.forEach(a=>{allApps[a.name]=(allApps[a.name]||0)+a.count}));
+    const topApps=Object.entries(allApps).sort((a,b)=>b[1]-a[1]).slice(0,8).map(a=>a[0]);
+    const colorMap={};topApps.forEach((a,i)=>colorMap[a]=APP_COLORS[i%APP_COLORS.length]);
+    $('tl-chart').innerHTML='<div style="display:flex;gap:2px;align-items:end;height:120px;padding:4px 0">'+
+      tl.map(t=>{
+        const h=Math.max(2,t.total/mx*100);
+        const tip=t.label+': '+t.total+' events'+(t.apps.length?' — '+t.apps.map(a=>a.name+' ('+a.count+')').join(', '):'');
+        const segs=t.apps.length?t.apps.map(a=>`<div style="width:100%;height:${Math.max(1,a.count/t.total*100)}%;background:${colorMap[a.name]||'var(--sf2)'}"></div>`).join(''):'';
+        return `<div title="${esc(tip)}" style="flex:1;height:${h}%;display:flex;flex-direction:column;justify-content:end;border-radius:3px 3px 0 0;overflow:hidden;min-width:0;cursor:default;background:var(--sf2)">${segs}</div>`;
+      }).join('')+'</div>'+
+      '<div style="display:flex;gap:2px;font-size:8px;color:var(--faint)">'+
+      tl.filter((_,i)=>i%3===0).map(t=>`<span style="flex:3">${t.label}</span>`).join('')+'</div>'+
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;padding:8px 0">'+
+      topApps.map(a=>`<span style="display:flex;align-items:center;gap:4px;font-size:9px;color:var(--muted)"><span style="width:8px;height:8px;border-radius:2px;background:${colorMap[a]};flex-shrink:0"></span>${esc(a)}</span>`).join('')+'</div>';
+    $('tl-list').innerHTML=tl.filter(t=>t.total>0).map(t=>`<div style="display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--ln)">
+      <span style="width:50px;font-size:12px;font-weight:700;color:var(--ink);flex-shrink:0">${t.label}</span>
+      <div style="flex:1;display:flex;gap:4px;flex-wrap:wrap">${t.apps.map(a=>`<span style="padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;background:${(colorMap[a.name]||'var(--sf2)')}22;color:${colorMap[a.name]||'var(--muted)'}">${esc(a.name)} <span style="opacity:.7">×${a.count}</span></span>`).join('')}</div>
+      <span style="font-size:11px;color:var(--dim);font-weight:600;flex-shrink:0">${t.total}</span>
+    </div>`).join('')||'<div class="empty"><div class="et">No activity on this date</div></div>';
+  }catch(e){toast('Failed to load timeline','error')}
+}
+/* === APP USAGE === */
+async function initAppUsage(){
+  const sel=$('au-machine');
+  if(sel.options.length<=1){
+    try{const r=await api('/api/machines');if(r)r.forEach(m=>{const o=document.createElement('option');o.value=m.machine;o.textContent=m.machine;sel.appendChild(o)})}catch(e){}
+  }
+  loadAppUsage();
+}
+async function loadAppUsage(){
+  const machine=$('au-machine').value,days=$('au-days').value;
+  try{
+    let url='/api/app-usage?days='+days;
+    if(machine)url+='&machine='+encodeURIComponent(machine);
+    const d=await api(url);
+    if(!d||!d.apps||!d.apps.length){
+      $('au-chart').innerHTML='';
+      $('au-list').innerHTML='<div class="empty"><div class="et">No app usage data yet</div>Activity will appear once agents start reporting.</div>';
+      $('au-total').textContent='';$('au-meta').textContent='last '+days+' days';return;
+    }
+    const apps=d.apps,totalAll=apps.reduce((s,a)=>s+a.keys+a.clips,0);
+    $('au-total').textContent=apps.length+' apps · '+totalAll+' events';
+    $('au-meta').textContent=(machine||'all devices')+' · last '+days+' days';
+    const mx=Math.max(1,apps[0].keys+apps[0].clips);
+    $('au-chart').innerHTML='<div style="display:flex;flex-direction:column;gap:4px">'+
+      apps.slice(0,10).map((a,i)=>{
+        const total=a.keys+a.clips,pct=total/mx*100,col=APP_COLORS[i%APP_COLORS.length];
+        return `<div style="display:flex;align-items:center;gap:8px">
+          <span style="width:120px;font-size:10px;font-weight:600;color:var(--ink);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0">${esc(a.name)}</span>
+          <div style="flex:1;height:18px;background:var(--sf2);border-radius:4px;overflow:hidden">
+            <div style="height:100%;width:${pct}%;background:${col};border-radius:4px;display:flex;align-items:center;padding:0 6px;min-width:fit-content">
+              <span style="font-size:8px;font-weight:700;color:#fff;white-space:nowrap">${total}</span>
+            </div>
+          </div>
+        </div>`;
+      }).join('')+'</div>';
+    $('au-list').innerHTML='<div style="margin-top:8px">'+apps.map((a,i)=>{
+      const total=a.keys+a.clips,col=APP_COLORS[i%APP_COLORS.length];
+      return `<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--ln)">
+        <span style="width:10px;height:10px;border-radius:3px;background:${col};flex-shrink:0"></span>
+        <span style="font-weight:700;font-size:12px;color:var(--ink);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</span>
+        <span style="padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700;background:var(--acW);color:var(--ac2)">${a.keys} keys</span>
+        <span style="padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700;background:rgba(245,158,11,.1);color:#f59e0b">${a.clips} clips</span>
+        <span style="font-size:10px;color:var(--dim);font-weight:600;flex-shrink:0">${Math.round(total/totalAll*100)}%</span>
+      </div>`;
+    }).join('')+'</div>';
+  }catch(e){toast('Failed to load app usage','error')}
+}
+/* === SYSTEM / AGENTS === */
+async function loadAgents(){
+  try{
+    const r=await fetch('/api/agents/list');const d=await r.json();
+    const ct=$('agent-count');if(ct)ct.textContent=`${d.filter(a=>a.active).length} active / ${d.length} total`;
+    const list=$('agents-list');
+    if(!d.length){list.innerHTML='<div class="empty"><div class="bi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><div class="et">No agents enrolled</div>Enroll an agent to issue it a unique ingest token.</div>';return}
+    list.innerHTML=d.map(a=>`<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--ln);opacity:${a.active?1:.5}">
+      <div style="width:34px;height:34px;border-radius:8px;background:${a.active?'var(--acW)':'var(--sf2)'};display:grid;place-items:center;flex-shrink:0;color:${a.active?'var(--ac2)':'var(--faint)'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
+          <span style="font-weight:700;font-size:12.5px;color:var(--ink)">${esc(a.machine)}</span>
+          ${a.label?`<span style="font-size:10.5px;color:var(--muted)">${esc(a.label)}</span>`:''}
+          <span style="padding:2px 7px;border-radius:4px;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:${a.active?'var(--okW)':'var(--sf2)'};color:${a.active?'var(--ok)':'var(--faint)'}">${a.active?'active':'revoked'}</span>
+        </div>
+        <div style="font-size:10.5px;color:var(--faint)">Enrolled ${esc(a.enrolled_at||'')} &middot; last seen ${esc(a.last_seen||'never')}</div>
+      </div>
+      ${a.active&&isAdmin()?`<button onclick="revokeAgent(${a.id},'${esc(a.machine).replace(/'/g,"\\'")}')" title="Revoke" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:#f43f5e;cursor:pointer;font-size:10px;font-weight:600;font-family:inherit">Revoke</button>`:''}
+    </div>`).join('');
+  }catch(e){toast('Failed to load agents','error')}
+}
+function openAgentModal(){
+  $('agent-machine').value='';$('agent-label').value='';
+  $('agent-modal-err').style.display='none';
+  $('agent-form').style.display='block';$('agent-token-result').style.display='none';
+  $('agent-modal').style.display='flex';
+}
+function closeAgentModal(){$('agent-modal').style.display='none';loadAgents()}
+async function submitEnrollAgent(){
+  const err=$('agent-modal-err');
+  const machine=$('agent-machine').value.trim(),label=$('agent-label').value.trim();
+  if(!machine){err.textContent='Machine name is required.';err.style.display='block';return}
+  err.style.display='none';
+  try{
+    const r=await fetch('/api/agents/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({machine,label})});
+    const d=await r.json();
+    if(!r.ok){err.textContent=d.error||'Failed to enroll agent';err.style.display='block';return}
+    $('agent-form').style.display='none';
+    $('agent-token-value').textContent=d.token;
+    $('agent-token-result').style.display='block';
+    toast('Agent enrolled','success');
+  }catch(e){err.textContent='Network error';err.style.display='block'}
+}
+async function revokeAgent(id,machine){
+  if(!confirm('Revoke token for "'+machine+'"? The agent will stop being able to submit data.'))return;
+  try{await fetch('/api/agents/'+id+'/revoke',{method:'POST'});toast('Agent revoked','success');loadAgents()}catch(e){toast('Revoke failed','error')}
+}
+/* === USERS (RBAC) === */
+const ROLE_COLORS={admin:'#f43f5e',analyst:'#f59e0b',viewer:'#6366f1'};
+const ROLE_LABELS={admin:'Admin',analyst:'Analyst',viewer:'Viewer'};
+function renderRoleBreakdown(users){
+  const wrap=$('role-breakdown');if(!wrap)return;
+  const active=users.filter(u=>u.active);
+  const counts={admin:0,analyst:0,viewer:0};
+  active.forEach(u=>{if(counts[u.role]!==undefined)counts[u.role]++});
+  const total=active.length;
+  if(!total){wrap.innerHTML='<div class="chempty" style="padding:10px 0">No active users</div>';return}
+  const mx=Math.max(1,total);
+  wrap.innerHTML=Object.keys(ROLE_LABELS).map(role=>{
+    const n=counts[role],col=ROLE_COLORS[role],pct=(n/mx*100).toFixed(1);
+    return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="width:62px;font-size:10.5px;color:var(--muted);font-weight:600;flex-shrink:0">${ROLE_LABELS[role]}</span>
+      <div style="flex:1;height:7px;background:var(--sf2);border-radius:20px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${col};border-radius:20px;transition:width .3s ease"></div></div>
+      <span style="width:28px;text-align:right;font-size:11px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums">${n}</span>
+    </div>`;
+  }).join('');
+}
+async function loadUsers(){
+  try{
+    const r=await fetch('/api/users');
+    if(r.status===403){$('users-list').innerHTML='<div class="empty"><div class="et">Admins only</div>Your role does not have access to user management.</div>';return}
+    const d=await r.json();
+    const ct=$('user-count');if(ct)ct.textContent=`${d.filter(u=>u.active).length} active / ${d.length} total`;
+    renderRoleBreakdown(d);
+    const list=$('users-list');
+    const me=(window._myUsername||'').toLowerCase();
+    list.innerHTML=d.map(u=>`<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--ln);opacity:${u.active?1:.5}">
+      <div style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--vio));display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex-shrink:0">${esc((u.display_name||u.username||'?').charAt(0).toUpperCase())}</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px">
+          <span style="font-weight:700;font-size:12.5px;color:var(--ink)">${esc(u.display_name||u.username)}</span>
+          <span style="font-size:10.5px;color:var(--muted)">@${esc(u.username)}</span>
+          ${!u.active?'<span style="padding:2px 7px;border-radius:4px;font-size:9px;font-weight:700;text-transform:uppercase;background:var(--sf2);color:var(--faint)">disabled</span>':''}
+        </div>
+        <div style="font-size:10.5px;color:var(--faint)">Created ${esc(u.created_at||'')}</div>
+      </div>
+      <select onchange="updateUserRole(${u.id},this.value)" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:${ROLE_COLORS[u.role]||'var(--muted)'};font-size:10.5px;font-weight:700;font-family:inherit">
+        ${Object.keys(ROLE_LABELS).map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${ROLE_LABELS[r]}</option>`).join('')}
+      </select>
+      <button onclick="toggleUserActive(${u.id},${u.active?0:1})" title="${u.active?'Disable':'Enable'}" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:var(--muted);cursor:pointer;font-size:10px;font-weight:600;font-family:inherit">${u.active?'Disable':'Enable'}</button>
+      ${u.username.toLowerCase()!==me?`<button onclick="deleteUser(${u.id},'${esc(u.username).replace(/'/g,"\\'")}')" title="Delete" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:#f43f5e;cursor:pointer;font-size:10px;font-weight:600;font-family:inherit">Del</button>`:''}
+    </div>`).join('');
+  }catch(e){toast('Failed to load users','error')}
+}
+function openUserModal(){
+  $('user-username').value='';$('user-display').value='';$('user-password').value='';$('user-role').value='viewer';
+  $('user-modal-err').style.display='none';
+  $('user-modal').style.display='flex';
+}
+async function submitCreateUser(){
+  const err=$('user-modal-err');
+  const username=$('user-username').value.trim(),display_name=$('user-display').value.trim(),password=$('user-password').value,role=$('user-role').value;
+  if(!username||!password){err.textContent='Username and password are required.';err.style.display='block';return}
+  if(password.length<8){err.textContent='Password must be at least 8 characters.';err.style.display='block';return}
+  err.style.display='none';
+  try{
+    const r=await fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,display_name,password,role})});
+    const d=await r.json();
+    if(!r.ok){err.textContent=d.error||'Failed to create user';err.style.display='block';return}
+    $('user-modal').style.display='none';toast('User created','success');loadUsers();
+  }catch(e){err.textContent='Network error';err.style.display='block'}
+}
+async function updateUserRole(id,role){
+  try{
+    const r=await fetch('/api/users/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({role})});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to update role','error');loadUsers();return}
+    toast('Role updated','success');
+  }catch(e){toast('Update failed','error')}
+}
+async function toggleUserActive(id,active){
+  try{
+    const r=await fetch('/api/users/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({active:!!active})});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to update user','error');return}
+    toast(active?'User enabled':'User disabled','success');loadUsers();
+  }catch(e){toast('Update failed','error')}
+}
+async function deleteUser(id,username){
+  if(!confirm('Delete user "'+username+'"? This cannot be undone.'))return;
+  try{
+    const r=await fetch('/api/users/'+id,{method:'DELETE'});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to delete user','error');return}
+    toast('User deleted','success');loadUsers();
+  }catch(e){toast('Delete failed','error')}
+}
+/* === ORG SETTINGS === */
+async function loadOrgSettings(){
+  try{
+    const r=await fetch('/api/org');
+    if(r.status===403){return}
+    const d=await r.json();
+    $('org-name').value=d.name||'';
+    $('org-slug').value=d.slug||'';
+    $('org-retention').value=d.retention_days||0;
+  }catch(e){toast('Failed to load org settings','error')}
+}
+async function saveOrgName(){
+  const name=$('org-name').value.trim();
+  if(!name){toast('Name cannot be empty','error');return}
+  try{
+    const r=await fetch('/api/org',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to save','error');return}
+    toast('Organization name saved','success');
+  }catch(e){toast('Save failed','error')}
+}
+async function saveRetention(){
+  const retention_days=parseInt($('org-retention').value||'0',10);
+  try{
+    const r=await fetch('/api/org',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({retention_days})});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to save','error');return}
+    toast(retention_days?`Retention set to ${retention_days} days`:'Retention set to keep forever','success');
+  }catch(e){toast('Save failed','error')}
+}
+async function applyRetentionNow(){
+  if(!confirm('Immediately delete all records and alerts older than the current retention period? This cannot be undone.'))return;
+  try{
+    const r=await fetch('/api/org/apply-retention',{method:'POST'});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to apply retention','error');$('retention-result').textContent='';return}
+    $('retention-result').textContent=`Purged ${d.records} record(s) and ${d.alerts} alert(s).`;
+    toast('Retention policy applied','success');
+  }catch(e){toast('Apply failed','error')}
+}
+/* === INTEGRATIONS: WEBHOOKS + API KEYS === */
+const SEV_BADGE={low:'#6366f1',medium:'#f59e0b',high:'#f97316',critical:'#f43f5e'};
+function loadIntegrations(){loadWebhooks();loadApiKeys()}
+
+async function loadWebhooks(){
+  try{
+    const r=await fetch('/api/webhooks');const d=await r.json();
+    if(!r.ok){$('webhook-list').innerHTML='<div style="font-size:11px;color:var(--faint);padding:8px 0">Unable to load webhooks.</div>';return}
+    renderWebhooks(d);
+  }catch(e){$('webhook-list').innerHTML='<div style="font-size:11px;color:var(--faint);padding:8px 0">Unable to load webhooks.</div>'}
+}
+function renderWebhooks(list){
+  if(!list.length){$('webhook-list').innerHTML='<div style="font-size:11px;color:var(--faint);padding:8px 0">No webhooks yet. Add one to start pushing alerts.</div>';return}
+  $('webhook-list').innerHTML=list.map(w=>{
+    const sev=w.min_severity||'low';const c=SEV_BADGE[sev]||'#6366f1';
+    const status=w.last_status?`<span style="color:var(--faint)">last: ${esc(w.last_status)}${w.last_fired_at?' · '+esc(w.last_fired_at):''}</span>`:'<span style="color:var(--faint)">never fired</span>';
+    return `<div style="display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--ln)">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:12px;color:var(--ink);font-weight:600;word-break:break-all">${esc(w.url)}</div>
+        <div style="font-size:10px;margin-top:3px;display:flex;gap:8px;align-items:center">
+          <span style="background:${c}1a;color:${c};padding:1px 7px;border-radius:5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em">${esc(sev)}+</span>
+          ${w.has_secret?'<span style="color:var(--muted)">signed</span>':'<span style="color:var(--faint)">unsigned</span>'}
+          ${status}
+        </div>
+      </div>
+      <label style="display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);cursor:pointer;user-select:none"><input type="checkbox" ${w.enabled?'checked':''} onchange="toggleWebhook(${w.id},this.checked)" style="cursor:pointer">On</label>
+      <button onclick="testWebhook(${w.id})" style="padding:6px 11px;border:1px solid var(--ln);border-radius:7px;background:var(--surf);color:var(--muted);font-size:10px;font-weight:700;cursor:pointer;font-family:inherit">Test</button>
+      <button onclick="deleteWebhook(${w.id})" style="padding:6px 11px;border:1px solid rgba(244,63,94,.3);border-radius:7px;background:rgba(244,63,94,.08);color:#f43f5e;font-size:10px;font-weight:700;cursor:pointer;font-family:inherit">Delete</button>
+    </div>`;
+  }).join('');
+}
+function openWebhookModal(){$('webhook-modal-err').style.display='none';$('webhook-url').value='';$('webhook-secret').value='';$('webhook-severity').value='low';$('webhook-modal').style.display='flex'}
+async function submitCreateWebhook(){
+  const url=$('webhook-url').value.trim();const secret=$('webhook-secret').value.trim();const min_severity=$('webhook-severity').value;
+  if(!url){$('webhook-modal-err').textContent='A payload URL is required.';$('webhook-modal-err').style.display='block';return}
+  try{
+    const r=await fetch('/api/webhooks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,secret,min_severity})});
+    const d=await r.json();
+    if(!r.ok){$('webhook-modal-err').textContent=d.error||'Failed to add webhook.';$('webhook-modal-err').style.display='block';return}
+    $('webhook-modal').style.display='none';toast('Webhook added','success');loadWebhooks();
+  }catch(e){$('webhook-modal-err').textContent='Request failed.';$('webhook-modal-err').style.display='block'}
+}
+async function toggleWebhook(id,enabled){
+  try{const r=await fetch('/api/webhooks/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled})});
+    if(!r.ok){toast('Update failed','error');loadWebhooks();return}
+    toast(enabled?'Webhook enabled':'Webhook disabled','success');
+  }catch(e){toast('Update failed','error');loadWebhooks()}
+}
+async function deleteWebhook(id){
+  if(!confirm('Delete this webhook? Alerts will no longer be delivered to it.'))return;
+  try{const r=await fetch('/api/webhooks/'+id,{method:'DELETE'});
+    if(!r.ok){toast('Delete failed','error');return}
+    toast('Webhook deleted','success');loadWebhooks();
+  }catch(e){toast('Delete failed','error')}
+}
+async function testWebhook(id){
+  try{const r=await fetch('/api/webhooks/'+id+'/test',{method:'POST'});const d=await r.json();
+    if(!r.ok){toast(d.error||'Test failed','error');return}
+    const ok=/^2\d\d$/.test(String(d.status));
+    toast('Test delivery → '+d.status,ok?'success':'error');loadWebhooks();
+  }catch(e){toast('Test failed','error')}
+}
+
+async function loadApiKeys(){
+  try{
+    const r=await fetch('/api/api-keys');const d=await r.json();
+    if(!r.ok){$('apikey-list').innerHTML='<div style="font-size:11px;color:var(--faint);padding:8px 0">Unable to load API keys.</div>';return}
+    renderApiKeys(d);
+  }catch(e){$('apikey-list').innerHTML='<div style="font-size:11px;color:var(--faint);padding:8px 0">Unable to load API keys.</div>'}
+}
+function renderApiKeys(list){
+  if(!list.length){$('apikey-list').innerHTML='<div style="font-size:11px;color:var(--faint);padding:8px 0">No API keys yet. Create one to let a SIEM pull data.</div>';return}
+  $('apikey-list').innerHTML=list.map(k=>{
+    const used=k.last_used_at?esc(k.last_used_at):'never used';
+    return `<div style="display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--ln)">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:12px;color:var(--ink);font-weight:600">${esc(k.name)}</div>
+        <div style="font-size:10px;margin-top:3px;color:var(--muted);display:flex;gap:8px;align-items:center">
+          <code style="color:var(--faint)">${esc(k.prefix)}…</code>
+          <span style="background:#6366f11a;color:#6366f1;padding:1px 7px;border-radius:5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em">${esc(k.scope)}</span>
+          <span style="color:var(--faint)">${used}</span>
+        </div>
+      </div>
+      <label style="display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);cursor:pointer;user-select:none"><input type="checkbox" ${k.enabled?'checked':''} onchange="toggleApiKey(${k.id})" style="cursor:pointer">On</label>
+      <button onclick="deleteApiKey(${k.id})" style="padding:6px 11px;border:1px solid rgba(244,63,94,.3);border-radius:7px;background:rgba(244,63,94,.08);color:#f43f5e;font-size:10px;font-weight:700;cursor:pointer;font-family:inherit">Revoke</button>
+    </div>`;
+  }).join('');
+}
+function openApiKeyModal(){$('apikey-modal-err').style.display='none';$('apikey-name').value='';$('apikey-form').style.display='';$('apikey-reveal').style.display='none';$('apikey-modal').style.display='flex'}
+async function submitCreateApiKey(){
+  const name=$('apikey-name').value.trim();
+  if(!name){$('apikey-modal-err').textContent='A name is required.';$('apikey-modal-err').style.display='block';return}
+  try{
+    const r=await fetch('/api/api-keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    const d=await r.json();
+    if(!r.ok){$('apikey-modal-err').textContent=d.error||'Failed to create key.';$('apikey-modal-err').style.display='block';return}
+    $('apikey-value').textContent=d.key;$('apikey-form').style.display='none';$('apikey-reveal').style.display='';
+    loadApiKeys();
+  }catch(e){$('apikey-modal-err').textContent='Request failed.';$('apikey-modal-err').style.display='block'}
+}
+function copyApiKey(){const v=$('apikey-value').textContent;navigator.clipboard.writeText(v).then(()=>toast('Key copied','success'),()=>toast('Copy failed','error'))}
+function closeApiKeyReveal(){$('apikey-modal').style.display='none'}
+async function toggleApiKey(id){
+  try{const r=await fetch('/api/api-keys/'+id+'/toggle',{method:'POST'});const d=await r.json();
+    if(!r.ok){toast('Update failed','error');loadApiKeys();return}
+    toast(d.enabled?'Key enabled':'Key disabled','success');
+  }catch(e){toast('Update failed','error');loadApiKeys()}
+}
+async function deleteApiKey(id){
+  if(!confirm('Revoke this API key? Any SIEM using it will immediately lose access.'))return;
+  try{const r=await fetch('/api/api-keys/'+id,{method:'DELETE'});
+    if(!r.ok){toast('Revoke failed','error');return}
+    toast('API key revoked','success');loadApiKeys();
+  }catch(e){toast('Revoke failed','error')}
 }
 /* === HEATMAP === */
 function drawHeatmap(daily){
@@ -1160,6 +2006,22 @@ async function loadAlertStats(){
   }
   /* update risk on device cards */
   window._deviceRisk=d.device_risk||{};
+  renderRiskBreakdown();
+  drawTopRiskDevices();
+}
+function renderRiskBreakdown(){
+  const crit=+$('a-crit').textContent||0,high=+$('a-high').textContent||0,med=+$('a-med').textContent||0;
+  const total=crit+high+med;
+  const rows=[['Critical',crit,'var(--err)'],['High',high,'var(--amb)'],['Medium',med,'var(--ac)'],['No Risk',Math.max(0,total?0:1),'var(--sf2)']];
+  const mx=Math.max(1,total);
+  $('risk-breakdown').innerHTML=rows.map(([label,n,col])=>{
+    const pct=total?Math.round(n/mx*100):(label==='No Risk'?100:0);
+    return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="width:62px;font-size:10.5px;color:var(--muted);font-weight:600;flex-shrink:0">${label}</span>
+      <div style="flex:1;height:7px;background:var(--sf2);border-radius:20px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${col};border-radius:20px;transition:width .3s ease"></div></div>
+      <span style="width:28px;text-align:right;font-size:11px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums">${label==='No Risk'&&total?0:n}</span>
+    </div>`;
+  }).join('');
 }
 window._alertGroupMode=(function(){try{return localStorage.getItem('snt-alert-group')!=='off'}catch(e){return true}})();
 window._alertSelection=new Set();
@@ -1169,8 +2031,8 @@ function alertCardHTML(a,inGroup){
   const acked=a.acknowledged?'acked':'';const sevCls='sev-'+(a.severity||'medium');
   const noteVal=window._alertNotes&&window._alertNotes[a.id]||a.note||'';
   const selected=window._alertSelection.has(a.id)?'checked':'';
-  const chkbox=a.acknowledged?'':`<input type="checkbox" class="a-chk" ${selected} onclick="toggleAlertSel(${a.id},this)" onchange="updBulkBar()">`;
-  return `<div class="alrt ${sevCls} ${acked}${inGroup?' in-group':''}" data-aid="${a.id}">${chkbox}<div class="a-icon">${iconFor(a.severity)}</div><div class="a-body"><div class="a-title"><span class="a-sev">${esc(a.severity)}</span>${esc(a.title)}</div><div class="a-detail">${esc(a.detail||'')}</div><div class="a-meta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg><b style="color:var(--ink)">${esc(a.machine||'')}</b> \u00b7 ${esc(a.user||'')} \u00b7 ${ago(a.created_at)} \u00b7 <span style="text-transform:uppercase;font-weight:700;letter-spacing:.06em">${esc(catLabelFor(a.category))}</span>${!a.acknowledged?`<button class="a-ack" onclick="ackAlert(${a.id},this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>Acknowledge</button>`:' \u00b7 <span style="color:var(--ok)">\u2713 Acked</span>'}</div>${noteVal?`<div class="a-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span>${esc(noteVal)}</span></div>`:''}<button class="a-note-btn" onclick="toggleAlertNote(${a.id},this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg>${noteVal?'Edit note':'Add note'}</button></div></div>`;
+  const chkbox=(a.acknowledged||!canManage())?'':`<input type="checkbox" class="a-chk" ${selected} onclick="toggleAlertSel(${a.id},this)" onchange="updBulkBar()">`;
+  return `<div class="alrt ${sevCls} ${acked}${inGroup?' in-group':''}" data-aid="${a.id}">${chkbox}<div class="a-icon">${iconFor(a.severity)}</div><div class="a-body"><div class="a-title"><span class="a-sev">${esc(a.severity)}</span>${esc(a.title)}</div><div class="a-detail">${esc(a.detail||'')}</div><div class="a-meta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg><b style="color:var(--ink)">${esc(a.machine||'')}</b> \u00b7 ${esc(a.user||'')} \u00b7 ${ago(a.created_at)} \u00b7 <span style="text-transform:uppercase;font-weight:700;letter-spacing:.06em">${esc(catLabelFor(a.category))}</span>${!a.acknowledged&&canManage()?`<button class="a-ack" onclick="ackAlert(${a.id},this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>Acknowledge</button>`:(a.acknowledged?' \u00b7 <span style="color:var(--ok)">\u2713 Acked</span>':'')}</div>${noteVal?`<div class="a-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:11px;height:11px;flex-shrink:0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span>${esc(noteVal)}</span></div>`:''}<button class="a-note-btn" onclick="toggleAlertNote(${a.id},this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8M16 17H8M10 9H8"/></svg>${noteVal?'Edit note':'Add note'}</button></div></div>`;
 }
 function renderAlerts(){
   const el=$('alert-list');if(!el)return;
@@ -1276,6 +2138,8 @@ async function loadSummary(){
   $('sum-risk').textContent=riskLabel;
   $('sum-risk').style.color=riskColor;
   $('sum-riskd').textContent=crit>0?crit+' critical credential violations detected':high>0?high+' high-severity alerts require attention':'No critical violations detected';
+  drawSeverityDonut(crit,high,med);
+  drawRiskGauge(maxRisk,riskLabel,riskColor);
 
   /* generate findings */
   const findings=[];

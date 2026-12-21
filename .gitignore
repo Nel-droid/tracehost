@@ -2,8 +2,13 @@
 server/capture.db
 server/*.db
 server/*.db-journal
+server/*.db-wal
+server/*.db-shm
 **/upload_state.json
 **/capture.jsonl
+
+# Generated session secret
+**/.secret_key
 
 # Python
 __pycache__/
@@ -26,3 +31,4 @@ Thumbs.db
 # Env files
 .env
 .env.*
+!.env.example

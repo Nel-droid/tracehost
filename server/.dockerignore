@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+tests/
+capture.db
+capture.db-wal
+capture.db-shm
+.secret_key
+.env
+.env.*
+!.env.example
+*.bak
+.git
+.gitignore
