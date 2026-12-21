@@ -239,5 +239,61 @@ class AuthTests(TracehostTestCase):
         self.assertFalse(server._totp_verify(secret, "000000" if code != "000000" else "111111"))
 
 
+class TwoFactorTests(TracehostTestCase):
+    def setUp(self):
+        super().setUp()
+        self.admin = server.app.test_client()
+        self.login(self.admin, "admin", TEST_ADMIN_PASSWORD)
+
+    def test_2fa_disabled_by_default(self):
+        status = self.admin.get("/api/2fa/status").get_json()
+        self.assertTrue(status["available"])
+        self.assertFalse(status["enabled"])
+
+    def test_setup_then_enable_with_valid_code(self):
+        setup = self.admin.post("/api/2fa/setup").get_json()
+        secret = setup["secret"]
+        self.assertTrue(setup["uri"].startswith("otpauth://totp/"))
+        # Not enabled until a code is confirmed.
+        self.assertFalse(self.admin.get("/api/2fa/status").get_json()["enabled"])
+        code = server._totp_code(secret)
+        r = self.admin.post("/api/2fa/enable", json={"code": code})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertTrue(self.admin.get("/api/2fa/status").get_json()["enabled"])
+
+    def test_enable_rejects_wrong_code(self):
+        self.admin.post("/api/2fa/setup")
+        r = self.admin.post("/api/2fa/enable", json={"code": "000000"})
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(self.admin.get("/api/2fa/status").get_json()["enabled"])
+
+    def test_enabled_account_requires_code_at_login(self):
+        secret = self.admin.post("/api/2fa/setup").get_json()["secret"]
+        self.admin.post("/api/2fa/enable", json={"code": server._totp_code(secret)})
+        # A fresh login with the right password must NOT be fully authenticated yet.
+        fresh = server.app.test_client()
+        r = self.login(fresh, "admin", TEST_ADMIN_PASSWORD)
+        self.assertIn("Two-factor", r.get_data(as_text=True))
+        self.assertFalse(fresh.get("/api/session").get_json()["authenticated"])
+        # Completing the second step logs in.
+        r2 = fresh.post("/login/verify-2fa", data={"code": server._totp_code(secret)})
+        self.assertEqual(r2.status_code, 302)
+        self.assertTrue(fresh.get("/api/session").get_json()["authenticated"])
+
+    def test_disable_requires_correct_password(self):
+        secret = self.admin.post("/api/2fa/setup").get_json()["secret"]
+        self.admin.post("/api/2fa/enable", json={"code": server._totp_code(secret)})
+        self.assertEqual(self.admin.post("/api/2fa/disable", json={"password": "wrong"}).status_code, 403)
+        self.assertTrue(self.admin.get("/api/2fa/status").get_json()["enabled"])
+        ok = self.admin.post("/api/2fa/disable", json={"password": TEST_ADMIN_PASSWORD})
+        self.assertEqual(ok.status_code, 200)
+        self.assertFalse(self.admin.get("/api/2fa/status").get_json()["enabled"])
+
+    def test_2fa_endpoints_require_auth(self):
+        anon = server.app.test_client()
+        self.assertEqual(anon.get("/api/2fa/status").status_code, 401)
+        self.assertEqual(anon.post("/api/2fa/setup").status_code, 401)
+
+
 if __name__ == "__main__":
     unittest.main()

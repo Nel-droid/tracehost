@@ -927,6 +927,42 @@ body{{min-height:100vh;display:flex;align-items:center;justify-content:center;ba
 </div></div></body></html>'''
 
 
+def _login_2fa_html(error=None):
+    """Second-step login page: prompt for the 6-digit authenticator code."""
+    err_html = f'<div class="err">{error}</div>' if error else ''
+    return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel — Two-Factor</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#050810;color:#edf1fa;font-family:"Inter",system-ui,sans-serif;padding:20px}}
+.card{{width:380px;max-width:100%;background:#0c1220;border:1px solid #1a2440;border-radius:18px;padding:40px 34px;box-shadow:0 4px 40px rgba(0,0,0,.5)}}
+.ic{{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:rgba(99,102,241,.14);border:1px solid rgba(99,102,241,.25);margin-bottom:20px}}
+.ic svg{{width:26px;height:26px;color:#a5b4fc}}
+h3{{font-size:20px;font-weight:800;margin-bottom:6px}}
+.sub{{font-size:12px;color:#586888;margin-bottom:24px;line-height:1.5}}
+label{{display:block;font-size:10px;font-weight:700;color:#586888;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}}
+input{{width:100%;padding:13px 14px;border:1px solid #1a2440;border-radius:10px;background:#111828;color:#edf1fa;font-size:20px;font-family:inherit;letter-spacing:.3em;text-align:center;transition:.15s}}
+input:focus{{outline:none;border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.12)}}
+.btn{{width:100%;padding:12px;border:0;border-radius:10px;background:#6366f1;color:#fff;font-size:14px;font-weight:700;cursor:pointer;transition:.15s;font-family:inherit;margin-top:16px}}
+.btn:hover{{background:#4f46e5}}.btn:active{{transform:scale(.98)}}
+.err{{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:10px 14px;color:#fb7185;font-size:12px;font-weight:500;margin-bottom:16px}}
+.alt{{margin-top:18px;text-align:center;font-size:11px}}.alt a{{color:#586888;text-decoration:none}}.alt a:hover{{color:#a5b4fc}}
+</style></head><body>
+<div class="card">
+<div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1"/></svg></div>
+<h3>Two-factor verification</h3>
+<div class="sub">Enter the 6-digit code from your authenticator app to finish signing in.</div>
+{err_html}
+<form method="POST" action="/login/verify-2fa">
+<label>Authentication Code</label>
+<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="000000" autofocus required>
+<button type="submit" class="btn">Verify</button>
+</form>
+<div class="alt"><a href="/logout">Cancel and sign out</a></div>
+</div></body></html>'''
+
+
 # ---------------------------------------------------------------------------
 # Ingest  (from agents)
 # ---------------------------------------------------------------------------
@@ -1328,17 +1364,106 @@ def change_password():
     return jsonify({"ok": True, "message": "Password changed successfully"})
 
 
+# ---------------------------------------------------------------------------
+# Two-factor authentication (TOTP) — per-user self-service management
+# ---------------------------------------------------------------------------
+def _current_user_row():
+    """Fetch the logged-in user's row, scoped to their org."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT * FROM users WHERE username = ? COLLATE NOCASE AND org_id=?",
+        (session.get("username", ""), current_org_id())).fetchone()
+    conn.close()
+    return row
+
+
+@app.route("/api/2fa/status")
+@login_required
+def api_2fa_status():
+    """Whether 2FA is available (local auth) and enabled for the current user."""
+    if AUTH_MODE != "local":
+        return jsonify({"available": False, "enabled": False})
+    row = _current_user_row()
+    return jsonify({"available": True, "enabled": bool(row and row["totp_enabled"])})
+
+
+@app.route("/api/2fa/setup", methods=["POST"])
+@login_required
+def api_2fa_setup():
+    """Generate a fresh TOTP secret for the current user. Not active until a
+    code is confirmed via /api/2fa/enable, so an abandoned setup can't lock
+    anyone out."""
+    if AUTH_MODE != "local":
+        return jsonify({"error": "2FA is only available for local accounts"}), 400
+    username = session.get("username", "")
+    secret = _totp_generate_secret()
+    conn = get_db()
+    conn.execute(
+        "UPDATE users SET totp_secret=?, totp_enabled=0 WHERE username = ? COLLATE NOCASE AND org_id=?",
+        (secret, username, current_org_id()))
+    conn.commit()
+    conn.close()
+    return jsonify({"secret": secret, "uri": _totp_uri(secret, username)})
+
+
+@app.route("/api/2fa/enable", methods=["POST"])
+@login_required
+def api_2fa_enable():
+    """Confirm the authenticator is set up by verifying one code, then activate."""
+    if AUTH_MODE != "local":
+        return jsonify({"error": "2FA is only available for local accounts"}), 400
+    data = request.get_json(silent=True) or {}
+    code = (data.get("code") or "").strip()
+    username = session.get("username", "")
+    row = _current_user_row()
+    if not row or not row["totp_secret"]:
+        return jsonify({"error": "Start setup first"}), 400
+    if not _totp_verify(row["totp_secret"], code):
+        return jsonify({"error": "That code didn't match. Check your app and try again."}), 400
+    conn = get_db()
+    conn.execute("UPDATE users SET totp_enabled=1 WHERE id=?", (row["id"],))
+    conn.commit()
+    conn.close()
+    _audit("2fa_enable", f"User '{username}' enabled two-factor authentication")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/2fa/disable", methods=["POST"])
+@login_required
+def api_2fa_disable():
+    """Turn off 2FA. Requires the account password to prevent a hijacked live
+    session from silently removing the second factor."""
+    if AUTH_MODE != "local":
+        return jsonify({"error": "2FA is only available for local accounts"}), 400
+    data = request.get_json(silent=True) or {}
+    password = data.get("password", "")
+    username = session.get("username", "")
+    row = _current_user_row()
+    if not row:
+        return jsonify({"error": "User not found"}), 404
+    if not _verify_password(row["password"], password):
+        return jsonify({"error": "Password is incorrect"}), 403
+    conn = get_db()
+    conn.execute("UPDATE users SET totp_enabled=0, totp_secret=NULL WHERE id=?", (row["id"],))
+    conn.commit()
+    conn.close()
+    _audit("2fa_disable", f"User '{username}' disabled two-factor authentication")
+    return jsonify({"ok": True})
+
+
 @app.route("/api/session")
 def api_session():
     """Return current session info for the dashboard."""
     if not session.get("authenticated"):
         return jsonify({"authenticated": False})
+    row = _current_user_row() if AUTH_MODE == "local" else None
     return jsonify({
         "authenticated": True,
         "username": session.get("username", ""),
         "display_name": session.get("display_name", ""),
         "role": session.get("role", "admin"),
         "org_id": current_org_id(),
+        "totp_enabled": bool(row and row["totp_enabled"]),
     })
 
 
