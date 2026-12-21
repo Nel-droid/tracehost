@@ -503,6 +503,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div class="ni" data-scope="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span class="lb">Alert Center</span><span class="ct" id="c-alerts" style="background:var(--errW);color:var(--err)">0</span></div>
 <div class="ni" data-scope="clipboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="lb">Clipboard</span><span class="ct" id="c-clip">0</span></div>
 <div class="ni" data-scope="summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg><span class="lb">Executive Summary</span></div>
+<div class="ni" data-scope="policies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="lb">Policies</span></div>
 <div class="ni" data-scope="audit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span class="lb">Audit Log</span></div>
 </div>
 <div class="g"><h4>Devices <span id="dct" style="font-size:9px;color:var(--dim);font-weight:600">0</span></h4>
@@ -511,9 +512,53 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </nav>
 <div class="sfoot">
 <div class="user-bar" id="user-bar" style="display:none"><div class="uav" id="uav">?</div><div class="uinfo"><div class="uname" id="uname">User</div><div class="urole">Authenticated</div></div></div>
+<button class="logout-btn" id="chpw-btn" style="display:none" onclick="document.getElementById('chpw-modal').style.display='flex'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Change Password</button>
 <button class="logout-btn" id="logout-btn" style="display:none" onclick="window.location='/logout'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Sign out</button>
 <div class="policy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span>Consented policy-based monitoring. All data stays on-premises.</span></div></div>
 </aside>
+<!-- POLICY EDIT MODAL -->
+<div id="pol-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:14px;padding:28px 24px;width:440px;max-width:90vw;box-shadow:0 8px 40px rgba(0,0,0,.4)">
+<h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)" id="pol-modal-title">New Policy</h3>
+<div id="pol-modal-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
+<input type="hidden" id="pol-edit-id" value="">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Policy Name</label>
+<input type="text" id="pol-name" placeholder="e.g. Credit Card Detection" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<div style="display:flex;gap:8px;margin-bottom:10px">
+<div style="flex:1"><label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Match Field</label>
+<select id="pol-field" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;box-sizing:border-box"><option value="text">Text Content</option><option value="window_title">Window Title</option><option value="process">Process Name</option></select></div>
+<div style="flex:1"><label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Severity</label>
+<select id="pol-sev" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;box-sizing:border-box"><option value="critical">Critical</option><option value="high">High</option><option value="medium" selected>Medium</option><option value="low">Low</option></select></div>
+</div>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Regex Pattern</label>
+<input type="text" id="pol-pattern" placeholder="e.g. \b\d{3}-\d{2}-\d{4}\b" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:'JetBrains Mono',monospace;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Description</label>
+<input type="text" id="pol-desc" placeholder="What does this policy detect?" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:16px;box-sizing:border-box">
+<div style="display:flex;gap:8px">
+<button onclick="document.getElementById('pol-modal').style.display='none'" style="flex:1;padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Cancel</button>
+<button id="pol-save-btn" onclick="savePolicy()" style="flex:1;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Create</button>
+</div>
+</div>
+</div>
+<!-- PASSWORD CHANGE MODAL -->
+<div id="chpw-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
+<div style="background:var(--surf);border:1px solid var(--ln);border-radius:14px;padding:28px 24px;width:360px;max-width:90vw;box-shadow:0 8px 40px rgba(0,0,0,.4)">
+<h3 style="margin:0 0 4px;font-size:16px;font-weight:800;color:var(--ink)">Change Password</h3>
+<p style="margin:0 0 18px;font-size:11px;color:var(--muted)">Enter your current password and choose a new one (min 8 characters).</p>
+<div id="chpw-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
+<div id="chpw-ok" style="display:none;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.2);border-radius:8px;padding:8px 12px;color:#4ade80;font-size:11px;font-weight:500;margin-bottom:12px"></div>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Current Password</label>
+<input type="password" id="chpw-cur" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">New Password</label>
+<input type="password" id="chpw-new" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Confirm New Password</label>
+<input type="password" id="chpw-cfm" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:16px;box-sizing:border-box">
+<div style="display:flex;gap:8px">
+<button onclick="document.getElementById('chpw-modal').style.display='none'" style="flex:1;padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Cancel</button>
+<button id="chpw-submit" onclick="submitPasswordChange()" style="flex:1;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Change</button>
+</div>
+</div>
+</div>
 <div class="scrim" id="scrim"></div>
 <div class="main">
 <div class="top"><button class="burger" id="burger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><div><h1 id="pgt">Dashboard</h1><div class="sub" id="pgs">All monitored endpoints</div></div><div class="spacer"></div><span class="rmeta" id="rmeta">Updated just now</span><span class="lpill"><span class="dot"></span>Live</span><div class="sepv"></div><button class="tb" id="ref" title="Refresh (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button><button class="tb" id="vbtn" title="Table view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button><button class="tb" id="thm" title="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></div>
@@ -595,6 +640,15 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div class="card" style="margin-bottom:16px;padding:18px"><div class="ct" style="margin-bottom:10px">Key Findings</div><div id="sum-findings" style="font-size:12px;color:var(--muted);line-height:1.8"></div></div>
 <div class="card" style="margin-bottom:16px;padding:18px"><div class="ct" style="margin-bottom:10px">Recommendations</div><div id="sum-recs" style="font-size:12px;color:var(--muted);line-height:1.8"></div></div>
 </div>
+<!-- POLICIES -->
+<div id="policies-panel" class="hidden">
+<div class="sec"><span class="h">Policy Engine</span><span class="ln"></span><span class="meta">detection rules & DLP patterns</span></div>
+<div style="padding:0 0 12px;display:flex;gap:8px;align-items:center">
+<button class="ab" id="add-policy-btn" onclick="openPolicyModal()" style="background:#6366f1;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M12 5v14M5 12h14"/></svg>New Policy</button>
+<span style="font-size:10px;color:var(--dim);font-weight:600" id="pol-count"></span>
+</div>
+<div id="policies-list"></div>
+</div>
 <!-- AUDIT LOG -->
 <div id="audit-panel" class="hidden">
 <div class="sec"><span class="h">Audit Log</span><span class="ln"></span><span class="meta">admin activity tracking</span></div>
@@ -616,26 +670,27 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <script>
 const $=id=>document.getElementById(id),LIMIT=150;let offset=0,view="timeline",scope={machine:"",user:""},term="",records=[],sortKey="ts_end",sortDir="desc",lastRef=Date.now(),dailyCache=[];
 /* === GLOBAL PANEL STATE === */
-let currentPanel='dashboard'; /* 'dashboard' | 'alerts' | 'clipboard' | 'audit' */
+let currentPanel='dashboard'; /* 'dashboard' | 'alerts' | 'clipboard' | 'policies' | 'audit' */
 function switchPanel(panel,skipTitle){
   currentPanel=panel;
-  const panels={dashboard:'dash-content',alerts:'alert-panel',clipboard:'clip-panel',audit:'audit-panel',summary:'summary-panel'};
+  const panels={dashboard:'dash-content',alerts:'alert-panel',clipboard:'clip-panel',policies:'policies-panel',audit:'audit-panel',summary:'summary-panel'};
   Object.entries(panels).forEach(([k,id])=>{
     const el=$(id);if(el)el.classList.toggle('hidden',k!==panel);
   });
   /* update sidebar active state (only for overview items, device nav handles its own) */
   if(!skipTitle){
     document.querySelectorAll('.ni').forEach(x=>x.classList.remove('on'));
-    const scopeMap={dashboard:'all',alerts:'alerts',clipboard:'clipboard',audit:'audit',summary:'summary'};
+    const scopeMap={dashboard:'all',alerts:'alerts',clipboard:'clipboard',policies:'policies',audit:'audit',summary:'summary'};
     const target=document.querySelector(`.ni[data-scope="${scopeMap[panel]}"]`);
     if(target)target.classList.add('on');
-    const titles={dashboard:['Dashboard','All monitored endpoints'],alerts:['Alert Center','Security intelligence & threat detection'],clipboard:['Clipboard','Copy/paste events across devices'],audit:['Audit Log','Admin activity tracking'],summary:['Executive Summary','Overview for management review']};
+    const titles={dashboard:['Dashboard','All monitored endpoints'],alerts:['Alert Center','Security intelligence & threat detection'],clipboard:['Clipboard','Copy/paste events across devices'],policies:['Policy Engine','Detection rules & DLP patterns'],audit:['Audit Log','Admin activity tracking'],summary:['Executive Summary','Overview for management review']};
     const[t,s]=titles[panel]||titles.dashboard;
     $('pgt').textContent=t;$('pgs').textContent=s;
   }
   /* load panel-specific data */
   if(panel==='alerts'){loadAlerts();loadAlertStats()}
   else if(panel==='clipboard'){renderClipPanel()}
+  else if(panel==='policies'){loadPolicies()}
   else if(panel==='audit'){loadAudit()}
   else if(panel==='summary'){loadSummary()}
   document.documentElement.classList.remove('navopen');
@@ -887,6 +942,7 @@ function bind(){
       document.querySelectorAll('.dev-subs').forEach(x=>x.classList.remove('show'));
       if(s==='alerts'){switchPanel('alerts');return}
       if(s==='clipboard'){switchPanel('clipboard');return}
+      if(s==='policies'){switchPanel('policies');return}
       if(s==='audit'){switchPanel('audit');return}
       if(s==='summary'){switchPanel('summary');return}
       /* dashboard */
@@ -919,8 +975,74 @@ $('delyes').onclick=async()=>{const m=$('delsel').value,url=m?'/api/records?mach
 $('xrdev').onclick=()=>$('rdevm').classList.remove('hidden');$('rdevno').onclick=()=>$('rdevm').classList.add('hidden');$('rdevm').onclick=e=>{if(e.target===$('rdevm'))$('rdevm').classList.add('hidden')};
 $('rdevyes').onclick=async()=>{const m=$('rdevsel').value;if(!m){toast('Select a device first','info');return}const url='/api/records?machine='+encodeURIComponent(m);try{const r=await fetch(url,{method:'DELETE'});const j=await r.json();toast(m+' removed ('+j.deleted+' records)','success')}catch(e){toast('Remove failed','error')}$('rdevm').classList.add('hidden');meta();load(1);pollAg()};
 /* session info */
-async function loadSession(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){$('user-bar').style.display='flex';$('logout-btn').style.display='flex';$('uname').textContent=d.display_name||d.username;$('uav').textContent=(d.display_name||d.username||'?').charAt(0).toUpperCase()}}catch(e){}}
+async function loadSession(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){$('user-bar').style.display='flex';$('logout-btn').style.display='flex';$('chpw-btn').style.display='flex';$('uname').textContent=d.display_name||d.username;$('uav').textContent=(d.display_name||d.username||'?').charAt(0).toUpperCase()}}catch(e){}}
+async function submitPasswordChange(){const err=$('chpw-err'),ok=$('chpw-ok'),btn=$('chpw-submit');err.style.display='none';ok.style.display='none';const cur=$('chpw-cur').value,np=$('chpw-new').value,cf=$('chpw-cfm').value;if(!cur||!np||!cf){err.textContent='All fields are required.';err.style.display='block';return}if(np!==cf){err.textContent='New passwords do not match.';err.style.display='block';return}if(np.length<8){err.textContent='Password must be at least 8 characters.';err.style.display='block';return}btn.disabled=true;btn.textContent='Changing…';try{const r=await fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({current:cur,new:np,confirm:cf})});const d=await r.json();if(r.ok){ok.textContent=d.message||'Password changed.';ok.style.display='block';err.style.display='none';$('chpw-cur').value='';$('chpw-new').value='';$('chpw-cfm').value='';setTimeout(()=>{$('chpw-modal').style.display='none';ok.style.display='none'},1500)}else{err.textContent=d.error||'Failed to change password.';err.style.display='block'}}catch(e){err.textContent='Network error.';err.style.display='block'}finally{btn.disabled=false;btn.textContent='Change'}}
 loadSession();
+/* === POLICY ENGINE UI === */
+const SEV_COLORS={critical:'#f43f5e',high:'#f59e0b',medium:'#6366f1',low:'#64748b'};
+const FIELD_LABELS={text:'Text Content',window_title:'Window Title',process:'Process'};
+async function loadPolicies(){
+  try{
+    const r=await fetch('/api/policies');const d=await r.json();
+    const ct=$('pol-count');if(ct)ct.textContent=`${d.filter(p=>p.enabled).length} active / ${d.length} total`;
+    const list=$('policies-list');
+    if(!d.length){list.innerHTML='<div class="empty"><div class="bi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg></div><div class="et">No policies defined</div>Create your first detection rule to get started.</div>';return}
+    list.innerHTML=d.map(p=>`<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--ln);opacity:${p.enabled?1:.5}">
+      <button onclick="togglePolicy(${p.id})" style="width:36px;height:20px;border-radius:10px;border:0;cursor:pointer;position:relative;background:${p.enabled?'#6366f1':'var(--sf2)'};transition:.2s;flex-shrink:0"><span style="position:absolute;top:2px;${p.enabled?'right:2px':'left:2px'};width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s"></span></button>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
+          <span style="font-weight:700;font-size:12.5px;color:var(--ink)">${esc(p.name)}</span>
+          <span style="padding:2px 7px;border-radius:4px;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;background:${SEV_COLORS[p.severity]||SEV_COLORS.medium}22;color:${SEV_COLORS[p.severity]||SEV_COLORS.medium}">${esc(p.severity)}</span>
+          <span style="font-size:9px;color:var(--dim);font-weight:600">${FIELD_LABELS[p.match_field]||p.match_field}</span>
+        </div>
+        <div style="font-size:10.5px;color:var(--muted);margin-bottom:2px">${esc(p.description||'')}</div>
+        <code style="font-size:10px;color:var(--faint);font-family:'JetBrains Mono',monospace;word-break:break-all">${esc(p.pattern)}</code>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0">
+        <button onclick="editPolicy(${p.id})" title="Edit" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:var(--muted);cursor:pointer;font-size:10px;font-weight:600;font-family:inherit">Edit</button>
+        <button onclick="deletePolicy(${p.id},'${esc(p.name).replace(/'/g,"\\'")}')" title="Delete" style="padding:5px 8px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:#f43f5e;cursor:pointer;font-size:10px;font-weight:600;font-family:inherit">Del</button>
+      </div>
+    </div>`).join('');
+  }catch(e){toast('Failed to load policies','error')}
+}
+let _policiesCache=[];
+function openPolicyModal(p){
+  $('pol-modal-title').textContent=p?'Edit Policy':'New Policy';
+  $('pol-save-btn').textContent=p?'Save':'Create';
+  $('pol-edit-id').value=p?p.id:'';
+  $('pol-name').value=p?p.name:'';
+  $('pol-field').value=p?p.match_field:'text';
+  $('pol-sev').value=p?p.severity:'medium';
+  $('pol-pattern').value=p?p.pattern:'';
+  $('pol-desc').value=p?p.description:'';
+  $('pol-modal-err').style.display='none';
+  $('pol-modal').style.display='flex';
+}
+async function editPolicy(id){
+  try{const r=await fetch('/api/policies');const d=await r.json();const p=d.find(x=>x.id===id);if(p)openPolicyModal(p);else toast('Policy not found','error')}catch(e){toast('Error','error')}
+}
+async function savePolicy(){
+  const err=$('pol-modal-err'),id=$('pol-edit-id').value;
+  const body={name:$('pol-name').value,match_field:$('pol-field').value,severity:$('pol-sev').value,pattern:$('pol-pattern').value,description:$('pol-desc').value};
+  if(!body.name||!body.pattern){err.textContent='Name and pattern are required.';err.style.display='block';return}
+  try{new RegExp(body.pattern)}catch(e){err.textContent='Invalid regex: '+e.message;err.style.display='block';return}
+  err.style.display='none';
+  try{
+    const url=id?'/api/policies/'+id:'/api/policies';
+    const method=id?'PUT':'POST';
+    const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json();
+    if(!r.ok){err.textContent=d.error||'Failed';err.style.display='block';return}
+    $('pol-modal').style.display='none';toast(id?'Policy updated':'Policy created','success');loadPolicies();
+  }catch(e){err.textContent='Network error';err.style.display='block'}
+}
+async function togglePolicy(id){
+  try{await fetch('/api/policies/'+id+'/toggle',{method:'POST'});loadPolicies()}catch(e){toast('Toggle failed','error')}
+}
+async function deletePolicy(id,name){
+  if(!confirm('Delete policy "'+name+'"?'))return;
+  try{await fetch('/api/policies/'+id,{method:'DELETE'});toast('Policy deleted','success');loadPolicies()}catch(e){toast('Delete failed','error')}
+}
 /* === HEATMAP === */
 function drawHeatmap(daily){
   const el=$('heatmap');if(!daily||!daily.length){el.innerHTML='<div class="chempty">No data yet</div>';return}

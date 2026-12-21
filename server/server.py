@@ -32,8 +32,46 @@ from datetime import timedelta
 import io
 import hashlib
 import secrets
+import time
+from collections import defaultdict
 from functools import wraps
 from flask import Flask, request, jsonify, render_template, Response, session, redirect, url_for
+
+# ---------------------------------------------------------------------------
+# Rate limiter  (per-IP + per-username, in-memory)
+# ---------------------------------------------------------------------------
+_LOGIN_ATTEMPTS = defaultdict(list)   # key → [timestamp, ...]
+RATE_LIMIT_WINDOW  = 300              # 5-minute window
+RATE_LIMIT_MAX     = 5                # max attempts before lockout
+RATE_LIMIT_LOCKOUT = 60               # 1-minute lockout after exceeding
+
+def _rate_limit_key(ip, username=None):
+    """Return rate-limit keys to check: always IP, optionally username."""
+    keys = [f"ip:{ip}"]
+    if username:
+        keys.append(f"user:{username.lower()}")
+    return keys
+
+def _is_rate_limited(keys):
+    """Check if any key is currently rate-limited. Returns (bool, seconds_remaining)."""
+    now = time.time()
+    for key in keys:
+        attempts = _LOGIN_ATTEMPTS[key]
+        # Prune old entries
+        _LOGIN_ATTEMPTS[key] = [t for t in attempts if now - t < RATE_LIMIT_LOCKOUT]
+        attempts = _LOGIN_ATTEMPTS[key]
+        recent = [t for t in attempts if now - t < RATE_LIMIT_WINDOW]
+        if len(recent) >= RATE_LIMIT_MAX:
+            oldest_in_window = min(recent)
+            remaining = int(RATE_LIMIT_LOCKOUT - (now - oldest_in_window))
+            return True, max(remaining, 1)
+    return False, 0
+
+def _record_attempt(keys):
+    """Record a failed login attempt against all keys."""
+    now = time.time()
+    for key in keys:
+        _LOGIN_ATTEMPTS[key].append(now)
 
 try:
     import openpyxl
@@ -66,7 +104,7 @@ AD_BASE_DN   = os.environ.get("KL_AD_BASE_DN", "")  # auto-derived from domain i
 # Local fallback credentials (used when AUTH_MODE=local or AD is unreachable)
 # IMPORTANT: change this default password before deploying anywhere.
 LOCAL_USERS  = json.loads(os.environ.get("KL_LOCAL_USERS",
-    '[{"username":"admin","password":"change-me-now","role":"admin"}]'))
+    '[{"username":"admin","password":"scrypt:2fcbc47dfa20ed33721b9a3830a2295c:8a867181c781765def0e7e7de6f0c0e37b7eb45e8d33dd92c7d5a1cb897c05e8","role":"admin"}]'))
 
 # --- Security Intelligence Engine ---
 # Telegram handles authorized to share credentials
@@ -263,6 +301,12 @@ def _scan_record(record):
 def _process_alerts(record, record_id):
     """Run detection engine on a record and store any alerts."""
     alerts = _scan_record(record)
+    # Also evaluate custom policies from the DB
+    try:
+        policies = _load_policies()
+        alerts.extend(_eval_policies(record, policies))
+    except Exception:
+        pass
     if not alerts:
         return
     conn = get_db()
@@ -278,7 +322,13 @@ def _process_alerts(record, record_id):
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("KL_SECRET_KEY", secrets.token_hex(32))
-app.permanent_session_lifetime = timedelta(hours=12)  # sessions last 12 hours
+app.permanent_session_lifetime = timedelta(hours=12)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_NAME"] = "sentinel_session"
+# Set Secure flag when behind TLS (env var opt-in for lab setups)
+if os.environ.get("KL_SECURE_COOKIES", "").lower() in ("1", "true", "yes"):
+    app.config["SESSION_COOKIE_SECURE"] = True
 
 
 # ---------------------------------------------------------------------------
@@ -325,6 +375,76 @@ def init_db():
         )
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(created_at)")
+    # --- Enrolled agents table ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS agents (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            machine      TEXT NOT NULL,
+            token        TEXT NOT NULL UNIQUE,
+            label        TEXT DEFAULT '',
+            enrolled_at  TEXT,
+            last_seen    TEXT,
+            active       INTEGER DEFAULT 1
+        )
+    """)
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_agents_token ON agents(token)")
+    # --- Policies table ---
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS policies (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            name         TEXT NOT NULL,
+            enabled      INTEGER DEFAULT 1,
+            match_field  TEXT DEFAULT 'text',
+            pattern      TEXT NOT NULL,
+            severity     TEXT DEFAULT 'medium',
+            category     TEXT DEFAULT 'custom_policy',
+            title_tpl    TEXT DEFAULT '',
+            description  TEXT DEFAULT '',
+            created_at   TEXT,
+            updated_at   TEXT
+        )
+    """)
+    # Seed default policies if table is empty
+    if conn.execute("SELECT COUNT(*) FROM policies").fetchone()[0] == 0:
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        defaults = [
+            ("Credit Card Numbers", "text",
+             r"\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|3[47][0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b",
+             "critical", "dlp_credit_card", "Credit card number detected",
+             "Detects Visa, Mastercard, Amex, Discover card numbers in typed or pasted text"),
+            ("Social Security Numbers", "text",
+             r"\b\d{3}-\d{2}-\d{4}\b",
+             "critical", "dlp_ssn", "SSN pattern detected",
+             "Detects US Social Security Number patterns (XXX-XX-XXXX)"),
+            ("AWS Access Keys", "text",
+             r"\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{16}\b",
+             "critical", "dlp_api_key", "AWS access key detected",
+             "Detects AWS IAM access key IDs in typed or pasted content"),
+            ("Private Key Files", "text",
+             r"-----BEGIN\s(?:RSA\s)?PRIVATE\sKEY-----",
+             "critical", "dlp_private_key", "Private key content detected",
+             "Detects PEM-encoded private key content being typed or pasted"),
+            ("Bulk Data Copy", "text",
+             r"(?:SELECT\s.+FROM|INSERT\s+INTO|DELETE\s+FROM|DROP\s+TABLE)",
+             "high", "data_exfil", "SQL query detected",
+             "Detects SQL statements being typed, possibly indicating data extraction"),
+            ("Resume / Job Sites", "window_title",
+             r"(?i)\b(indeed|glassdoor|linkedin.*/jobs|monster\.com|resume|curriculum.vitae|job.application)\b",
+             "medium", "policy_violation", "Job search activity detected",
+             "Detects browsing of job search sites or resume editing"),
+            ("Unauthorized Cloud Storage", "window_title",
+             r"(?i)\b(wetransfer|mega\.nz|mediafire|zippyshare|gofile|anonfiles)\b",
+             "high", "data_exfil", "Unauthorized file sharing site",
+             "Detects use of unauthorized cloud storage or file sharing services"),
+            ("After-Hours Remote Access", "process",
+             r"(?i)\b(anydesk|teamviewer|rustdesk|parsec|vnc)\b",
+             "medium", "remote_access", "Remote access tool detected",
+             "Detects remote desktop applications running on the endpoint"),
+        ]
+        for name, field, pattern, sev, cat, title, desc in defaults:
+            conn.execute(
+                "INSERT INTO policies (name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,1,?,?,?,?,?,?,?,?)",
+                (name, field, pattern, sev, cat, title, desc, now, now))
     # --- Audit log table ---
     conn.execute("""
         CREATE TABLE IF NOT EXISTS audit_log (
@@ -373,11 +493,28 @@ def _auth_ad(username, password):
     except Exception as e:
         return False, str(e)
 
+def _hash_password(password):
+    """Hash a password with scrypt + random salt. Returns 'scrypt:salt:hash'."""
+    salt = secrets.token_hex(16)
+    dk = hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1, dklen=32)
+    return f"scrypt:{salt}:{dk.hex()}"
+
+def _verify_password(stored, password):
+    """Verify a password against a stored hash. Supports scrypt hashes and plaintext fallback."""
+    if stored.startswith("scrypt:"):
+        _, salt, expected = stored.split(":", 2)
+        dk = hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1, dklen=32)
+        return secrets.compare_digest(dk.hex(), expected)
+    # Plaintext fallback — log a warning on first use
+    return secrets.compare_digest(stored, password)
+
 def _auth_local(username, password):
     """Authenticate against local user list."""
     for u in LOCAL_USERS:
-        if u["username"].lower() == username.lower() and u["password"] == password:
-            return True, u.get("role", "user")
+        if u["username"].lower() == username.lower():
+            if _verify_password(u["password"], password):
+                return True, u.get("role", "user")
+            return False, "Invalid credentials"
     return False, "Invalid credentials"
 
 def _check_auth():
@@ -462,9 +599,197 @@ body{{min-height:100vh;display:flex;align-items:center;justify-content:center;ba
 # ---------------------------------------------------------------------------
 # Ingest  (from agents)
 # ---------------------------------------------------------------------------
+@app.route("/api/agents/enroll", methods=["POST"])
+@login_required
+def enroll_agent():
+    """Create a new per-agent ingest token. Requires dashboard auth."""
+    data = request.get_json(silent=True) or {}
+    machine = data.get("machine", "").strip()
+    label = data.get("label", "").strip()
+    if not machine:
+        return jsonify({"error": "machine name required"}), 400
+    token = f"agent-{secrets.token_hex(20)}"
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO agents (machine, token, label, enrolled_at, last_seen, active) VALUES (?,?,?,?,?,1)",
+        (machine, token, label, now, now))
+    conn.commit()
+    conn.close()
+    _audit("agent_enroll", f"Enrolled agent '{label or machine}' for machine '{machine}'")
+    return jsonify({"token": token, "machine": machine}), 201
+
+@app.route("/api/agents/list")
+@login_required
+def list_agents():
+    """List enrolled agents."""
+    conn = get_db()
+    rows = conn.execute("SELECT id, machine, label, enrolled_at, last_seen, active FROM agents ORDER BY enrolled_at DESC").fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+@app.route("/api/agents/<int:agent_id>/revoke", methods=["POST"])
+@login_required
+def revoke_agent(agent_id):
+    """Deactivate an agent token."""
+    conn = get_db()
+    conn.execute("UPDATE agents SET active=0 WHERE id=?", (agent_id,))
+    conn.commit()
+    conn.close()
+    _audit("agent_revoke", f"Revoked agent #{agent_id}")
+    return jsonify({"revoked": agent_id})
+
+
+# ---------------------------------------------------------------------------
+# Policy Engine  (CRUD + evaluation)
+# ---------------------------------------------------------------------------
+@app.route("/api/policies")
+@login_required
+def list_policies():
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM policies ORDER BY severity DESC, name").fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+@app.route("/api/policies", methods=["POST"])
+@login_required
+def create_policy():
+    data = request.get_json(silent=True) or {}
+    name = data.get("name", "").strip()
+    pattern = data.get("pattern", "").strip()
+    if not name or not pattern:
+        return jsonify({"error": "name and pattern are required"}), 400
+    try:
+        re.compile(pattern)
+    except re.error as e:
+        return jsonify({"error": f"Invalid regex: {e}"}), 400
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO policies (name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (name, 1 if data.get("enabled", True) else 0,
+         data.get("match_field", "text"), pattern,
+         data.get("severity", "medium"), data.get("category", "custom_policy"),
+         data.get("title_tpl", name), data.get("description", ""), now, now))
+    pid = cur.lastrowid
+    conn.commit()
+    conn.close()
+    _audit("policy_create", f"Created policy '{name}' (#{pid})")
+    return jsonify({"id": pid, "name": name}), 201
+
+@app.route("/api/policies/<int:pid>", methods=["PUT"])
+@login_required
+def update_policy(pid):
+    data = request.get_json(silent=True) or {}
+    if "pattern" in data:
+        try:
+            re.compile(data["pattern"])
+        except re.error as e:
+            return jsonify({"error": f"Invalid regex: {e}"}), 400
+    now = datetime.datetime.now().isoformat(timespec="seconds")
+    allowed = {"name", "enabled", "match_field", "pattern", "severity", "category", "title_tpl", "description"}
+    sets, vals = [], []
+    for k, v in data.items():
+        if k in allowed:
+            sets.append(f"{k}=?")
+            vals.append(v)
+    if not sets:
+        return jsonify({"error": "nothing to update"}), 400
+    sets.append("updated_at=?")
+    vals.append(now)
+    vals.append(pid)
+    conn = get_db()
+    conn.execute(f"UPDATE policies SET {','.join(sets)} WHERE id=?", vals)
+    conn.commit()
+    conn.close()
+    _audit("policy_update", f"Updated policy #{pid}")
+    return jsonify({"updated": pid})
+
+@app.route("/api/policies/<int:pid>", methods=["DELETE"])
+@login_required
+def delete_policy(pid):
+    conn = get_db()
+    conn.execute("DELETE FROM policies WHERE id=?", (pid,))
+    conn.commit()
+    conn.close()
+    _audit("policy_delete", f"Deleted policy #{pid}")
+    return jsonify({"deleted": pid})
+
+@app.route("/api/policies/<int:pid>/toggle", methods=["POST"])
+@login_required
+def toggle_policy(pid):
+    conn = get_db()
+    row = conn.execute("SELECT enabled FROM policies WHERE id=?", (pid,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "not found"}), 404
+    new_state = 0 if row["enabled"] else 1
+    conn.execute("UPDATE policies SET enabled=?, updated_at=? WHERE id=?",
+                 (new_state, datetime.datetime.now().isoformat(timespec="seconds"), pid))
+    conn.commit()
+    conn.close()
+    _audit("policy_toggle", f"Policy #{pid} {'enabled' if new_state else 'disabled'}")
+    return jsonify({"id": pid, "enabled": new_state})
+
+
+def _load_policies():
+    """Load enabled policies from DB, compile regexes. Returns list of dicts."""
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM policies WHERE enabled=1").fetchall()
+    conn.close()
+    policies = []
+    for r in rows:
+        try:
+            compiled = re.compile(r["pattern"], re.I)
+            policies.append({**dict(r), "_re": compiled})
+        except re.error:
+            pass
+    return policies
+
+def _eval_policies(record, policies):
+    """Evaluate a record against loaded policies. Returns list of alert dicts."""
+    alerts = []
+    text = (record.get("text") or "").strip()
+    window = (record.get("window_title") or "").strip()
+    process = (record.get("process") or "").strip()
+    fields = {"text": text, "window_title": window, "process": process}
+    for p in policies:
+        target = fields.get(p["match_field"], text)
+        if not target:
+            continue
+        if p["_re"].search(target):
+            alerts.append({
+                "severity": p["severity"],
+                "category": p["category"],
+                "title": p["title_tpl"] or p["name"],
+                "detail": f"Policy '{p['name']}' matched on {p['match_field']}: {target[:150]}",
+            })
+    return alerts
+
+
+def _validate_ingest_token(token):
+    """Check token: per-agent first, then shared fallback. Returns machine name or None."""
+    if not token:
+        return None
+    conn = get_db()
+    row = conn.execute("SELECT machine FROM agents WHERE token=? AND active=1", (token,)).fetchone()
+    if row:
+        conn.execute("UPDATE agents SET last_seen=? WHERE token=?",
+                     (datetime.datetime.now().isoformat(timespec="seconds"), token))
+        conn.commit()
+        conn.close()
+        return row["machine"]
+    conn.close()
+    if token == INGEST_TOKEN:
+        return "__shared__"
+    return None
+
+
 @app.route("/ingest", methods=["POST"])
 def ingest():
-    if request.headers.get("X-Token") != INGEST_TOKEN:
+    token = request.headers.get("X-Token", "")
+    agent_machine = _validate_ingest_token(token)
+    if not agent_machine:
         return jsonify({"error": "unauthorized"}), 401
     payload = request.get_json(silent=True) or {}
     records = payload.get("records", [])
@@ -501,9 +826,24 @@ def ingest():
 # Dashboard
 # ---------------------------------------------------------------------------
 @app.after_request
-def no_cache(resp):
+def security_headers(resp):
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    resp.headers["X-XSS-Protection"] = "1; mode=block"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'"
+    )
+    if request.is_secure:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return resp
 
 
@@ -517,19 +857,23 @@ def login_page():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
-        if not username or not password:
+        client_ip = request.remote_addr or "unknown"
+        rl_keys = _rate_limit_key(client_ip, username if username else None)
+        limited, wait_secs = _is_rate_limited(rl_keys)
+        if limited:
+            _audit("login_rate_limited", f"Rate-limited login from {client_ip} for '{username}' ({wait_secs}s)")
+            error = f"Too many failed attempts. Try again in {wait_secs} seconds."
+        elif not username or not password:
             error = "Please enter both username and password."
         else:
             authenticated = False
             display_name = username
-            # Try AD first if configured
             if AUTH_MODE == "ad" and HAS_LDAP:
                 ok, msg = _auth_ad(username, password)
                 if ok:
                     authenticated = True
                     display_name = msg
                 else:
-                    # Fallback to local if AD unreachable
                     if "Cannot reach" in msg:
                         ok2, role = _auth_local(username, password)
                         if ok2:
@@ -540,7 +884,6 @@ def login_page():
                     else:
                         error = "Invalid username or password."
             else:
-                # Local auth only
                 ok, role = _auth_local(username, password)
                 if ok:
                     authenticated = True
@@ -554,7 +897,8 @@ def login_page():
                 _audit("login", f"User '{username}' signed in ({AUTH_MODE} auth)")
                 return redirect("/")
             else:
-                _audit("login_failed", f"Failed login attempt for '{username}'")
+                _record_attempt(rl_keys)
+                _audit("login_failed", f"Failed login attempt for '{username}' from {client_ip}")
     # Render login page
     ad_mode = AUTH_MODE == "ad"
     return Response(_login_html(error, ad_mode), mimetype="text/html")
@@ -566,6 +910,38 @@ def logout():
     _audit("logout", f"User '{user}' signed out")
     session.clear()
     return redirect(url_for("login_page"))
+
+
+@app.route("/api/change-password", methods=["POST"])
+@login_required
+def change_password():
+    """Change the current user's password (local auth only)."""
+    if AUTH_MODE != "local":
+        return jsonify({"error": "Password change is only available for local accounts"}), 400
+    data = request.get_json(silent=True) or {}
+    current = data.get("current", "")
+    new_pw = data.get("new", "")
+    confirm = data.get("confirm", "")
+    username = session.get("username", "")
+    if not current or not new_pw or not confirm:
+        return jsonify({"error": "All fields are required"}), 400
+    if new_pw != confirm:
+        return jsonify({"error": "New passwords do not match"}), 400
+    if len(new_pw) < 8:
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
+    # Verify current password
+    found = False
+    for u in LOCAL_USERS:
+        if u["username"].lower() == username.lower():
+            if not _verify_password(u["password"], current):
+                return jsonify({"error": "Current password is incorrect"}), 403
+            found = True
+            u["password"] = _hash_password(new_pw)
+            break
+    if not found:
+        return jsonify({"error": "User not found"}), 404
+    _audit("password_change", f"User '{username}' changed their password")
+    return jsonify({"ok": True, "message": "Password changed successfully"})
 
 
 @app.route("/api/session")
