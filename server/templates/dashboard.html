@@ -8,34 +8,46 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
 :root{
-  --bg:#111827;--bg2:#0d1420;--side:#111827;--surf:#1f2937;--sf2:#26324a;--sf3:#2d3a54;
-  --glass:#1f2937;--gb:#374151;
-  --ink:#f3f4f6;--muted:#9ca3af;--faint:#6b7280;--dim:#4b5563;
-  --ln:#374151;--ln2:#4b5563;--ln3:#6b7280;
-  --ac:#6366f1;--ac2:#818cf8;--ac3:#a5b4fc;--acW:rgba(99,102,241,.12);
-  --cy:#2dd4bf;--vio:#a78bfa;--rose:#fb7185;--amb:#fbbf24;
-  --ok:#34d399;--okW:rgba(52,211,153,.10);
-  --warn:#fbbf24;--warnW:rgba(251,191,36,.10);
-  --err:#fb7185;--errW:rgba(251,113,133,.10);
+  /* "Precision instrument" palette — warmer deep dark, visible surface layers,
+     signature violet accent that's shifted off generic indigo so it reads as
+     identity rather than Tailwind-default. Values picked so each surface step
+     reads as a real lift, not a 1-bit noise. */
+  --bg:#0a0d16;--bg2:#070912;--side:#0d1120;--surf:#161a2b;--sf2:#1d2238;--sf3:#262c47;
+  --glass:#161a2b;--gb:#2b3250;
+  --ink:#f6f7fb;--muted:#a3abc0;--faint:#6d7490;--dim:#454c68;
+  --ln:#242a42;--ln2:#333958;--ln3:#4a5172;
+  /* Signature accent: a custom violet-indigo (warmer than #6366f1, less flashy
+     than pure violet). Reserved for live elements, active nav, key actions.
+     Keep it rare so it stays meaningful. */
+  --ac:#7c5cff;--ac2:#9b84ff;--ac3:#b5a3ff;--acW:rgba(124,92,255,.12);
+  --cy:#5eead4;--vio:#b794ff;--rose:#fb7185;--amb:#fbbf24;
+  --ok:#34d399;--okW:rgba(52,211,153,.12);
+  --warn:#fbbf24;--warnW:rgba(251,191,36,.12);
+  --err:#fb7185;--errW:rgba(251,113,133,.12);
   --mark:#fde047;
-  --r:7px;--rs:5px;--sw:248px;--sw-c:64px;
-  --sh:0 1px 2px rgba(0,0,0,.2),0 2px 6px rgba(0,0,0,.18);
-  --ss:0 1px 2px rgba(0,0,0,.15);
-  --grid:rgba(156,163,175,.06);
+  /* Mono face for data — the one typographic move that makes this feel like
+     a measurement tool. Applied to numbers, hostnames, timestamps, payloads. */
+  --mono:"JetBrains Mono","SF Mono",ui-monospace,Consolas,monospace;
+  --r:8px;--rs:6px;--sw:248px;--sw-c:64px;
+  --sh:0 1px 2px rgba(0,0,0,.25),0 4px 14px rgba(0,0,0,.22);
+  --ss:0 1px 2px rgba(0,0,0,.18);
+  --grid:rgba(163,171,192,.055);
   color-scheme:dark;
 }
 html[data-theme="light"]{
-  --bg:#f1f4f9;--bg2:#e9edf5;--side:#fff;--surf:#fff;--sf2:#f4f6fb;--sf3:#ebeef6;
+  /* Light mode mirrors the same identity: no cheap grey-on-white admin feel,
+     warmer paper tone with careful contrast and the same violet accent. */
+  --bg:#f3f5fa;--bg2:#e9ecf3;--side:#fff;--surf:#fff;--sf2:#f3f5fa;--sf3:#e9ecf3;
   --glass:rgba(255,255,255,.82);--gb:rgba(0,0,0,.06);
-  --ink:#0c1527;--muted:#4a5a78;--faint:#7888a4;--dim:#a0aec0;
-  --ln:#dde3ee;--ln2:#ced6e4;--ln3:#bcc6da;
-  --ac:#4f46e5;--ac2:#6366f1;--ac3:#3730a3;--acW:rgba(79,70,229,.08);
-  --cy:#0d9488;--vio:#7c3aed;--rose:#e11d48;--amb:#d97706;
-  --ok:#059669;--okW:#e0f8ef;--warn:#d97706;--warnW:#fef3d6;--err:#e11d48;--errW:#fde8e8;
+  --ink:#0d1226;--muted:#515a76;--faint:#78809a;--dim:#a2a9bd;
+  --ln:#dde1eb;--ln2:#c9d0de;--ln3:#aeb6c8;
+  --ac:#6b47ff;--ac2:#7c5cff;--ac3:#4e30d9;--acW:rgba(107,71,255,.08);
+  --cy:#0d9488;--vio:#6b47ff;--rose:#e11d48;--amb:#d97706;
+  --ok:#059669;--okW:#dff6ec;--warn:#d97706;--warnW:#fef3d6;--err:#e11d48;--errW:#fde8e8;
   --mark:#ffe08a;
-  --sh:0 1px 3px rgba(16,24,40,.06),0 8px 28px rgba(16,24,40,.07);
-  --ss:0 1px 2px rgba(16,24,40,.04);
-  --grid:rgba(12,21,39,.05);
+  --sh:0 1px 3px rgba(13,18,38,.06),0 8px 28px rgba(13,18,38,.07);
+  --ss:0 1px 2px rgba(13,18,38,.04);
+  --grid:rgba(13,18,38,.05);
   color-scheme:light;
 }
 *{box-sizing:border-box;margin:0;padding:0}html,body{height:100%}
@@ -205,9 +217,11 @@ body[data-panel="summary"] .atbar{display:none}
 .tile.c1::before{background:linear-gradient(90deg,var(--ac),var(--ac3))}.tile.c2::before{background:linear-gradient(90deg,var(--vio),var(--rose))}.tile.c3::before{background:linear-gradient(90deg,var(--ok),var(--cy))}.tile.c4::before{background:linear-gradient(90deg,var(--amb),var(--rose))}.tile.c5::before{background:linear-gradient(90deg,var(--faint),var(--muted))}
 .tile .tic{position:absolute;right:14px;top:14px;width:30px;height:30px;border-radius:8px;display:grid;place-items:center}
 .tile .tic svg{width:14px;height:14px}
-.tile .k{font-size:9.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.07em}
-.tile .v{font-size:30px;font-weight:800;letter-spacing:-.03em;margin-top:5px;line-height:1;font-variant-numeric:tabular-nums}
-.tile .d{font-size:10px;color:var(--faint);margin-top:7px;display:flex;align-items:center;gap:5px}
+.tile .k{font-size:9.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+/* Big tile numbers in mono — the signature typographic move.
+   JetBrains Mono gives measurements weight; feels like an instrument, not a dashboard tile. */
+.tile .v{font-family:var(--mono);font-size:32px;font-weight:600;letter-spacing:-.02em;margin-top:6px;line-height:1;font-variant-numeric:tabular-nums;color:var(--ink)}
+.tile .d{font-size:10px;color:var(--faint);margin-top:8px;display:flex;align-items:center;gap:5px}
 .tile .spark{position:absolute;bottom:0;left:0;right:0;height:36px;opacity:.18;pointer-events:none}.tile:hover .spark{opacity:.32}
 .trend{display:inline-flex;align-items:center;gap:2px;font-weight:700;font-size:10px;padding:1px 6px;border-radius:20px}
 .trend.up{color:var(--ok);background:var(--okW)}.trend.down{color:var(--err);background:var(--errW)}.trend.flat{color:var(--faint);background:var(--sf2)}.trend svg{width:9px;height:9px}
@@ -337,7 +351,14 @@ details.adv>summary::-webkit-details-marker{display:none}details.adv[open]>summa
 .hl-email{background:var(--acW);border:1px solid rgba(99,102,241,.12);border-radius:3px;padding:0 3px;color:var(--ac2)}
 .hl-path{background:var(--warnW);border:1px solid rgba(251,191,36,.12);border-radius:3px;padding:0 3px;color:var(--amb)}
 .el{display:flex;flex-direction:column;gap:7px;min-width:0}
-.etime{font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:5px;font-weight:500}
+/* Timestamps, hostnames, process names, device counts — mono everywhere so data reads as data. */
+.etime{font-family:var(--mono);font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:5px;font-weight:500}
+.ni .ct,.dct,.ditem,.dev-head .dlb{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.ni .ct{font-size:9.5px;letter-spacing:.01em}
+.dev-head .dlb{font-size:11.5px;letter-spacing:-.01em}
+.ditem{font-size:11px;letter-spacing:-.005em}
+/* Keystroke / clipboard payload text and any raw record data wears mono too. */
+.typed,.typed.coll,code,.payload{font-family:var(--mono);font-size:11.5px}
 .etime .mono{width:4px;height:4px;border-radius:50%;background:var(--ac);opacity:.4}
 .appb{display:flex;align-items:center;gap:8px;min-width:0}
 .appb .aico{width:26px;height:26px;border-radius:7px;flex-shrink:0;display:grid;place-items:center;color:#fff;font-weight:700;font-size:10px}
@@ -559,21 +580,28 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <button class="logo-expand" id="logo-expand" title="Expand sidebar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 18l-6-6 6-6"/></svg></button>
 </div>
 <nav class="snav">
-<div class="g"><h4 class="hide-c">Overview</h4>
+<!-- Sidebar nav is grouped by job the page does:
+     LIVE = what's happening now, EVIDENCE = what did happen,
+     CONTROL = rules & access, OPS = audits/settings/reports. -->
+<div class="g"><h4 class="hide-c">Live</h4>
 <div class="ni on" data-scope="all" title="Dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span class="lb hide-c">Dashboard</span><span class="ct hide-c" id="c-all">0</span></div>
-<div class="ni" data-scope="alerts" title="Alert Center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span class="lb hide-c">Alert Center</span><span class="ct hide-c" id="c-alerts" style="background:var(--errW);color:var(--err)">0</span></div>
+<div class="ni" data-scope="alerts" title="Alert Center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span class="lb hide-c">Alerts</span><span class="ct hide-c" id="c-alerts" style="background:var(--errW);color:var(--err)">0</span></div>
+</div>
+<div class="g"><h4 class="hide-c">Evidence</h4>
 <div class="ni" data-scope="clipboard" title="Clipboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg><span class="lb hide-c">Clipboard</span><span class="ct hide-c" id="c-clip">0</span></div>
-<div class="ni" data-scope="summary" title="Executive Summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg><span class="lb hide-c">Executive Summary</span></div>
 <div class="ni" data-scope="timeline" title="Timeline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg><span class="lb hide-c">Timeline</span></div>
 <div class="ni" data-scope="appusage" title="App Usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg><span class="lb hide-c">App Usage</span></div>
-<div class="ni" data-scope="policies" title="Policies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="lb hide-c">Policies</span></div>
-<div class="ni" data-scope="audit" title="Audit Log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span class="lb hide-c">Audit Log</span></div>
 </div>
-<div class="g"><h4 class="hide-c">System</h4>
+<div class="g"><h4 class="hide-c">Control</h4>
 <div class="ni" data-scope="system" title="Monitored PCs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10" r="2"/></svg><span class="lb hide-c">Monitored PCs</span></div>
+<div class="ni" data-scope="policies" title="Policies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span class="lb hide-c">Policies</span></div>
 <div class="ni" data-scope="users" title="Users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="lb hide-c">Users</span></div>
-<div class="ni" data-scope="orgsettings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lb hide-c">Settings</span></div>
+</div>
+<div class="g"><h4 class="hide-c">Ops</h4>
+<div class="ni" data-scope="summary" title="Summary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h4"/></svg><span class="lb hide-c">Summary</span></div>
+<div class="ni" data-scope="audit" title="Audit Log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span class="lb hide-c">Audit Log</span></div>
 <div class="ni" data-scope="integrations" title="Integrations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 7a2 2 0 0 1 2-2h2M4 7v10a2 2 0 0 0 2 2h2"/><path d="M14 5h4a2 2 0 0 1 2 2v4"/><circle cx="17" cy="16" r="3"/><path d="M19.5 18.5L22 21"/></svg><span class="lb hide-c">Integrations</span></div>
+<div class="ni" data-scope="orgsettings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lb hide-c">Settings</span></div>
 </div>
 <div class="g hide-c" id="devices-group"><h4>Devices <span id="dct" style="font-size:9px;color:var(--dim);font-weight:600">0</span></h4>
 <div id="dev-nav"></div>
@@ -1682,15 +1710,28 @@ async function loadAppUsage(){
       }).join('')+'</div>';
     $('au-list').innerHTML='<div style="margin-top:8px">'+apps.map((a,i)=>{
       const total=a.keys+a.clips,col=APP_COLORS[i%APP_COLORS.length];
-      return `<div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--ln)">
+      /* Each row is a button that filters the Activity view to this app,
+         scoped to the device if one is picked in the au-machine dropdown.
+         Lets the user drill from "top apps" straight into "what was typed in Telegram". */
+      return `<button class="au-row" onclick="filterByApp(${JSON.stringify(a.name).replace(/"/g,'&quot;')},${JSON.stringify(machine).replace(/"/g,'&quot;')})" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border:0;border-bottom:1px solid var(--ln);background:transparent;color:inherit;width:100%;text-align:left;cursor:pointer;font-family:inherit;transition:.12s" onmouseover="this.style.background='var(--sf2)'" onmouseout="this.style.background='transparent'">
         <span style="width:10px;height:10px;border-radius:3px;background:${col};flex-shrink:0"></span>
         <span style="font-weight:700;font-size:12px;color:var(--ink);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}</span>
-        <span style="padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700;background:var(--acW);color:var(--ac2)">${a.keys} keys</span>
-        <span style="padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700;background:rgba(245,158,11,.1);color:#f59e0b">${a.clips} clips</span>
-        <span style="font-size:10px;color:var(--dim);font-weight:600;flex-shrink:0">${Math.round(total/totalAll*100)}%</span>
-      </div>`;
+        <span style="font-family:var(--mono);padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700;background:var(--acW);color:var(--ac2)">${a.keys} keys</span>
+        <span style="font-family:var(--mono);padding:2px 8px;border-radius:4px;font-size:9px;font-weight:700;background:rgba(245,158,11,.1);color:#f59e0b">${a.clips} clips</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--dim);font-weight:600;flex-shrink:0">${Math.round(total/totalAll*100)}%</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px;color:var(--faint);flex-shrink:0;margin-left:2px"><path d="M9 18l6-6-6-6"/></svg>
+      </button>`;
     }).join('')+'</div>';
   }catch(e){toast('Failed to load app usage','error')}
+}
+/* Jump to the Activity view filtered to one app (optionally one device).
+   Sets the process filter, optionally the device scope, switches panel, reloads. */
+function filterByApp(appName,machine){
+  $('fp').value=appName||'';
+  if(machine){scope.machine=machine;$('fm').value=machine}
+  switchPanel('dashboard');
+  setAct();load(1);
+  toast(machine?`Showing ${appName} activity on ${deviceLabel(machine)}`:`Showing ${appName} activity`,'success',2200);
 }
 /* === SYSTEM / AGENTS === */
 async function loadAgents(){
