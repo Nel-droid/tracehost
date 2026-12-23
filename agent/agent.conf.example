@@ -1,0 +1,15 @@
+# tracehost agent config
+# Rename this file to  agent.conf  and edit the values.
+# Priority: CLI arg (--server) > this file > env var > built-in default.
+
+# Collection server URL (no trailing slash)
+SERVER=http://10.182.0.162:8000
+
+# Shared ingest token (set to match the server's KL_TOKEN)
+TOKEN=change-me-shared-lab-token
+
+# Optional: friendly display name for this device.
+# The server will use this as the device alias the first time this machine
+# reports in (it never overwrites an alias you set later from the dashboard).
+# Leave blank to keep the raw hostname.
+NAME=

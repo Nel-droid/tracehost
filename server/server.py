@@ -1169,6 +1169,17 @@ def ingest():
     records = payload.get("records", [])
     now = datetime.datetime.now().isoformat(timespec="seconds")
     conn = get_db()
+    # Preferred alias: if the agent sent one and this device has no alias yet, set it.
+    preferred_alias = (payload.get("preferred_alias") or "").strip()[:100]
+    alias_machine = (payload.get("machine") or (records[0].get("machine") if records else "") or "").strip()
+    if preferred_alias and alias_machine:
+        existing = conn.execute(
+            "SELECT 1 FROM device_aliases WHERE org_id=? AND machine=?",
+            (org_id, alias_machine)).fetchone()
+        if not existing:
+            conn.execute(
+                "INSERT OR IGNORE INTO device_aliases (org_id, machine, display_name, updated_at) VALUES (?,?,?,?)",
+                (org_id, alias_machine, preferred_alias, now))
     for r in records:
         conn.execute(
             """INSERT INTO records
@@ -2971,6 +2982,33 @@ def delete_records():
     target = machine or "all devices"
     _audit("purge", f"Purged {deleted} records from {target}")
     return jsonify({"deleted": deleted}), 200
+
+
+@app.route("/api/devices", methods=["DELETE"])
+@require_role("admin")
+def remove_device():
+    """Fully remove a device, not just its records.
+
+    Deletes the device's records, alerts and saved display name, and also
+    deletes its enrolled agent token(s) so the endpoint cannot ingest again and
+    silently reappear. If the agent is still running on that PC with the shared
+    ingest token, it must be stopped or uninstalled there as well, since a shared
+    token is not tied to one machine and cannot be revoked per device.
+    """
+    machine = request.args.get("machine", "").strip()
+    if not machine:
+        return jsonify({"error": "machine name required"}), 400
+    oid = current_org_id()
+    conn = get_db()
+    records = conn.execute("DELETE FROM records WHERE machine=? AND org_id=?", (machine, oid)).rowcount
+    alerts = conn.execute("DELETE FROM alerts WHERE machine=? AND org_id=?", (machine, oid)).rowcount
+    agents = conn.execute("DELETE FROM agents WHERE machine=? AND org_id=?", (machine, oid)).rowcount
+    conn.execute("DELETE FROM device_aliases WHERE machine=? AND org_id=?", (machine, oid))
+    conn.commit()
+    conn.close()
+    _audit("device_remove",
+           f"Removed device '{machine}' ({records} records, {alerts} alerts, {agents} agent token(s))")
+    return jsonify({"machine": machine, "records": records, "alerts": alerts, "agents": agents}), 200
 
 
 # ---------------------------------------------------------------------------

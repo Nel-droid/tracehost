@@ -1,39 +1,46 @@
 @echo off
 REM ============================================================
-REM  LabMonitor agent - one-click launcher
-REM  Authorized monitoring use only
+REM  tracehost agent - one-click launcher
+REM  Authorized monitoring use only.
+REM
+REM  Reads agent.conf (next to this file) for SERVER / TOKEN / NAME.
+REM  Override from command line:   run.bat http://10.0.0.5:8000
 REM ============================================================
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
 echo.
-echo === LabMonitor agent bootstrap ===
+echo === tracehost agent ===
 echo.
 
-REM ---- 1. Pick a Python interpreter ---------------------------
+REM ---- 1. Find a *working* Python interpreter ---------------------
+REM `where py` can lie: the launcher may exist with no Python installed.
+REM So we actually run `--version` and check the exit code.
 set "PY="
-where py >nul 2>&1 && set "PY=py -3"
-if "%PY%"=="" where python >nul 2>&1 && set "PY=python"
+py -3 --version >nul 2>&1 && set "PY=py -3"
+if "%PY%"=="" python --version >nul 2>&1 && set "PY=python"
 
 if "%PY%"=="" (
-    echo [!] Python not found. Trying winget install...
+    echo [!] Python not installed. Trying winget...
     where winget >nul 2>&1
     if errorlevel 1 (
         echo.
-        echo winget is not available on this machine.
-        echo Please install Python 3.11+ from https://www.python.org/downloads/
-        echo making sure to tick "Add python.exe to PATH" during setup,
-        echo then run this script again.
+        echo winget is unavailable on this machine.
+        echo Install Python 3.12 from https://www.python.org/downloads/
+        echo IMPORTANT: tick "Add python.exe to PATH" during setup.
+        echo Then re-run this script.
         echo.
         pause
         exit /b 1
     )
     winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements
-    REM Re-probe after install
-    where py >nul 2>&1 && set "PY=py -3"
-    if "!PY!"=="" where python >nul 2>&1 && set "PY=python"
+    REM Freshly-installed Python may not be on this shell's PATH yet
+    set "PATH=%LOCALAPPDATA%\Programs\Python\Python312;%LOCALAPPDATA%\Programs\Python\Python312\Scripts;%PATH%"
+    py -3 --version >nul 2>&1 && set "PY=py -3"
+    if "!PY!"=="" python --version >nul 2>&1 && set "PY=python"
     if "!PY!"=="" (
-        echo [!] Python install did not expose python on PATH. Open a NEW terminal and re-run.
+        echo [!] Python installed, but not on PATH.
+        echo     Open a NEW Command Prompt (or sign out and back in) then re-run.
         pause
         exit /b 1
     )
@@ -42,13 +49,12 @@ if "%PY%"=="" (
 echo [+] Using Python: %PY%
 %PY% --version
 
-REM ---- 2. Install dependencies (quiet, only if missing) -------
-echo.
-echo [+] Checking dependencies...
+REM ---- 2. Install dependencies -------------------------------
+echo [+] Installing dependencies (quiet)...
 %PY% -m pip install --quiet --disable-pip-version-check --upgrade pip >nul 2>&1
 %PY% -m pip install --quiet --disable-pip-version-check -r requirements.txt
 if errorlevel 1 (
-    echo [!] Dependency install failed. Retrying with user flag...
+    echo [!] First attempt failed. Retrying with --user...
     %PY% -m pip install --user --quiet --disable-pip-version-check -r requirements.txt
     if errorlevel 1 (
         echo [!] Could not install pynput/psutil/requests. See errors above.
@@ -57,16 +63,14 @@ if errorlevel 1 (
     )
 )
 
-REM ---- 3. Server URL -----------------------------------------
-REM Default baked in; override with:    run.bat http://10.0.0.5:8000
-set "SERVER=%~1"
-if "%SERVER%"=="" set "SERVER=http://127.0.0.1:8000"
+REM ---- 3. Pick up server override from CLI (optional) --------
+set "EXTRA="
+if not "%~1"=="" set "EXTRA=--server %~1"
 
 echo.
-echo [+] Reporting to: %SERVER%
 echo [+] Starting agent (Ctrl+C to stop)
 echo.
 
-%PY% agent.py --server "%SERVER%"
+%PY% agent.py %EXTRA%
 
 endlocal

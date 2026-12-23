@@ -295,5 +295,78 @@ class TwoFactorTests(TracehostTestCase):
         self.assertEqual(anon.post("/api/2fa/setup").status_code, 401)
 
 
+class DeviceRemovalTests(TracehostTestCase):
+    """Removing a device must clear all of its traces, not only its records,
+    and must never reach across orgs."""
+
+    def _seed_device(self, client, machine):
+        """Enrol an agent, ingest one record under its token, add an alert and a
+        display name. Returns the agent's ingest token."""
+        token = client.post("/api/agents/enroll", json={"machine": machine}).get_json()["token"]
+        anon = server.app.test_client()
+        anon.post("/ingest", json={"records": [{
+            "type": "keys", "machine": machine, "user": "u", "window_title": "w",
+            "process": "p", "text": "hi", "ts_start": "2026-01-01T00:00:00",
+            "ts_end": "2026-01-01T00:00:00"}]}, headers={"X-Token": token})
+        conn = server.get_db()
+        conn.execute("INSERT INTO alerts (org_id,severity,category,title,detail,machine,user,created_at) "
+                     "VALUES (1,'high','test','t','d',?, 'u','2026-01-01 00:00:00')", (machine,))
+        conn.commit(); conn.close()
+        client.put("/api/device-aliases", json={"machine": machine, "display_name": "Lab PC 1"})
+        return token
+
+    def test_remove_device_clears_records_alerts_token_and_alias(self):
+        admin = server.app.test_client(); self.login(admin, "admin", TEST_ADMIN_PASSWORD)
+        token = self._seed_device(admin, "WH-REMOVE")
+        self.assertIn("WH-REMOVE", [m["machine"] for m in admin.get("/api/machines").get_json()])
+
+        r = admin.delete("/api/devices?machine=WH-REMOVE")
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["records"], 1)
+        self.assertEqual(body["agents"], 1)
+
+        # Gone from the device list, and nothing left in any table.
+        self.assertNotIn("WH-REMOVE", [m["machine"] for m in admin.get("/api/machines").get_json()])
+        self.assertEqual(admin.get("/api/device-aliases").get_json().get("WH-REMOVE"), None)
+        self.assertEqual([a for a in admin.get("/api/agents/list").get_json() if a["machine"] == "WH-REMOVE"], [])
+
+        # The revoked token can no longer ingest, so the device cannot reappear.
+        anon = server.app.test_client()
+        reused = anon.post("/ingest", json={"records": [{"type": "keys", "machine": "WH-REMOVE",
+                           "user": "u", "ts_end": "2026-01-02T00:00:00"}]}, headers={"X-Token": token})
+        self.assertEqual(reused.status_code, 401)
+        self.assertNotIn("WH-REMOVE", [m["machine"] for m in admin.get("/api/machines").get_json()])
+
+    def test_remove_device_requires_a_machine_name(self):
+        admin = server.app.test_client(); self.login(admin, "admin", TEST_ADMIN_PASSWORD)
+        self.assertEqual(admin.delete("/api/devices").status_code, 400)
+
+    def test_viewer_and_analyst_cannot_remove_a_device(self):
+        admin = server.app.test_client(); self.login(admin, "admin", TEST_ADMIN_PASSWORD)
+        self._seed_device(admin, "WH-RBAC")
+        self.create_user(admin, "val", "ViewerPass123", "viewer")
+        self.create_user(admin, "ana", "AnalystPass123", "analyst")
+        for user, pw in (("val", "ViewerPass123"), ("ana", "AnalystPass123")):
+            c = server.app.test_client(); self.login(c, user, pw)
+            self.assertEqual(c.delete("/api/devices?machine=WH-RBAC").status_code, 403)
+        self.assertIn("WH-RBAC", [m["machine"] for m in admin.get("/api/machines").get_json()])
+
+
+class DeviceRemovalIsolationTests(MultiTenancyTests):
+    def test_cannot_remove_another_orgs_device(self):
+        self.org2.post("/api/agents/enroll", json={"machine": "ACME-PC"})
+        tok = self.org2.get("/api/agents/list").get_json()[0]
+        anon = server.app.test_client()
+        token = self.org2.post("/api/agents/enroll", json={"machine": "ACME-PC2"}).get_json()["token"]
+        anon.post("/ingest", json={"records": [{"type": "keys", "machine": "ACME-PC2", "user": "u",
+                  "ts_end": "2026-01-01T00:00:00"}]}, headers={"X-Token": token})
+        # org1 admin tries to remove org2's device: scoped DELETE touches nothing.
+        r = self.org1.delete("/api/devices?machine=ACME-PC2")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["records"], 0)
+        self.assertIn("ACME-PC2", [m["machine"] for m in self.org2.get("/api/machines").get_json()])
+
+
 if __name__ == "__main__":
     unittest.main()

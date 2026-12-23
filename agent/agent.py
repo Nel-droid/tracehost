@@ -49,13 +49,40 @@ from pynput import keyboard
 _parser = argparse.ArgumentParser(description="LabMonitor authorized agent")
 _parser.add_argument("--server", help="collection server URL, e.g. http://192.168.1.10:8000")
 _parser.add_argument("--token",  help="shared ingest token")
+_parser.add_argument("--name",   help="preferred device display name (first ping only)")
+_parser.add_argument("--config", help="path to agent.conf (key=value per line)")
 _args, _ = _parser.parse_known_args()
 
+
+def _load_conf(path):
+    """Simple key=value loader. Blank/comment lines ignored. Values can be quoted."""
+    out = {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                v = v.strip().strip('"').strip("'")
+                out[k.strip().upper()] = v
+    except OSError:
+        pass
+    return out
+
+
+# Pick a default conf path: next to agent.py
+_default_conf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent.conf")
+_conf = _load_conf(_args.config or _default_conf)
+
 # ---------------------------------------------------------------------------
-# CONFIG -- edit these before building the .exe (or set as environment vars)
+# CONFIG -- priority: CLI arg > agent.conf > env var > default
 # ---------------------------------------------------------------------------
-SERVER_URL      = _args.server or os.environ.get("KL_SERVER_URL", "http://127.0.0.1:8000")
-INGEST_TOKEN    = _args.token  or os.environ.get("KL_TOKEN", "change-me-shared-lab-token")
+SERVER_URL      = _args.server or _conf.get("SERVER") or os.environ.get("KL_SERVER_URL", "http://127.0.0.1:8000")
+INGEST_TOKEN    = _args.token  or _conf.get("TOKEN")  or os.environ.get("KL_TOKEN", "change-me-shared-lab-token")
+DEVICE_NAME     = _args.name   or _conf.get("NAME")   or os.environ.get("KL_DEVICE_NAME", "")
 UPLOAD_INTERVAL = int(os.environ.get("KL_UPLOAD_INTERVAL", "15"))   # seconds
 FLUSH_IDLE      = float(os.environ.get("KL_FLUSH_IDLE", "3.0"))     # flush a line after N s idle
 CLIPBOARD_POLL  = float(os.environ.get("KL_CLIPBOARD_POLL", "2.0")) # check clipboard every N s
@@ -189,28 +216,73 @@ class LineBuffer:
             self._flush_locked("shutdown")
 
 
+def _resolve_foreground_char(vk):
+    """Translate a virtual-key code to the character it produces under the
+    foreground window's keyboard layout (not the hook thread's).
+    Returns None for non-character keys or on failure."""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+
+        hwnd = user32.GetForegroundWindow()
+        tid = user32.GetWindowThreadProcessId(hwnd, None)
+        hkl = user32.GetKeyboardLayout(tid)
+
+        scancode = user32.MapVirtualKeyExW(vk, 0, hkl)
+
+        state = (ctypes.c_ubyte * 256)()
+        if user32.GetAsyncKeyState(0x10) & 0x8000:   # Shift
+            state[0x10] = 0x80
+        if user32.GetAsyncKeyState(0x11) & 0x8000:   # Ctrl
+            state[0x11] = 0x80
+        if user32.GetAsyncKeyState(0x12) & 0x8000:   # Alt
+            state[0x12] = 0x80
+        if user32.GetKeyState(0x14) & 1:              # Caps Lock toggle
+            state[0x14] = 1
+
+        buf = (ctypes.c_wchar * 4)()
+        ret = user32.ToUnicodeEx(vk, scancode, state, buf, 4, 0, hkl)
+        if ret >= 1:
+            ch = buf.value[:ret]
+            if ch and (ch[0].isprintable() or ch[0] == '\t'):
+                return ch
+    except Exception:
+        pass
+    return None
+
+
 def key_to_text(key):
     """Translate a pynput key into (text, is_enter)."""
+    # Handle named special keys first (Key enum: enter, backspace, etc.)
+    if isinstance(key, keyboard.Key):
+        name = key.name
+        if name == "enter":
+            return "", True
+        specials = {
+            "space": " ",
+            "tab": "\t",
+            "backspace": "[BACKSPACE]",
+            "delete": "[DEL]",
+        }
+        if name in specials:
+            val = specials[name]
+            return (val, False) if isinstance(val, str) else val
+        return f"[{name.upper()}]", False
+
+    # Regular key -- resolve using the foreground window's keyboard layout
+    vk = getattr(key, "vk", None)
+    if vk is not None:
+        ch = _resolve_foreground_char(vk)
+        if ch is not None:
+            return ch, False
+
+    # Fallback to pynput's own character
     try:
         if hasattr(key, "char") and key.char is not None:
             return key.char, False
     except Exception:
         pass
-    name = str(key).replace("Key.", "")
-    specials = {
-        "space": " ",
-        "enter": ("", True),
-        "tab": "\t",
-        "backspace": "[BACKSPACE]",
-        "delete": "[DEL]",
-    }
-    if name == "enter":
-        return "", True
-    if name in specials:
-        val = specials[name]
-        return (val, False) if isinstance(val, str) else val
-    # other special keys (shift, ctrl, arrows, f-keys...) -> bracketed label
-    return f"[{name.upper()}]", False
+    return f"[{key}]", False
 
 
 # ---------------------------------------------------------------------------
@@ -241,11 +313,15 @@ def uploader_loop(stop_event):
                 print(f"[LabMonitor] upload check: {len(lines)} total lines, offset={offset}, {len(pending)} pending")
                 if pending:
                     batch = [json.loads(x) for x in pending if x.strip()]
+                    payload = {"records": batch}
+                    if DEVICE_NAME:
+                        payload["preferred_alias"] = DEVICE_NAME
+                        payload["machine"] = MACHINE
                     try:
                         resp = session.post(
                             f"{SERVER_URL}/ingest",
                             headers={"X-Token": INGEST_TOKEN},
-                            json={"records": batch},
+                            json=payload,
                             timeout=10,
                         )
                         print(f"[LabMonitor] upload response: {resp.status_code} {resp.text[:200]}")
