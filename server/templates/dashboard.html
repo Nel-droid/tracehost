@@ -100,15 +100,24 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .policy{display:flex;gap:7px;align-items:flex-start;font-size:9.5px;color:var(--muted);background:var(--surf);border:1px solid var(--ln);border-radius:var(--rs);padding:9px 10px;line-height:1.5}
 .policy svg{width:13px;height:13px;color:var(--ok);flex-shrink:0;margin-top:1px}
 /* user session */
-.user-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;margin-bottom:8px;background:var(--sf2);border:1px solid var(--ln);border-radius:var(--rs)}
-.side.collapsed .user-bar{padding:8px;justify-content:center}
-.user-bar .uav{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--vio));display:grid;place-items:center;color:#fff;font-weight:700;font-size:11px;flex-shrink:0}
+/* Admin section — one row with avatar + name + gear that reveals the account menu. */
+.user-bar{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--sf2);border:1px solid var(--ln);border-radius:var(--rs);cursor:pointer;transition:.12s;font-family:inherit;width:100%;text-align:left;color:inherit}
+.user-bar:hover{background:var(--sf3,var(--sf2));border-color:var(--ln2)}
+.side.collapsed .user-bar{padding:8px;justify-content:center;gap:0}
+.user-bar .uav{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--vio));display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex-shrink:0}
 .user-bar .uinfo{flex:1;min-width:0}
-.user-bar .uname{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.user-bar .urole{font-size:9px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
-.logout-btn{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:7px;margin-top:6px;border:1px solid var(--ln);background:var(--surf);border-radius:var(--rs);cursor:pointer;color:var(--muted);font-size:10.5px;font-weight:600;transition:.12s;font-family:inherit}
+.user-bar .uname{font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.user-bar .urole{font-size:9px;color:var(--faint);text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin-top:1px}
+.user-bar .ugear{width:14px;height:14px;color:var(--faint);transition:transform .2s;flex-shrink:0}
+.user-bar.open .ugear{transform:rotate(90deg);color:var(--ink)}
+/* Collapsible account menu, hidden until gear is clicked. */
+.acct-menu{overflow:hidden;max-height:0;transition:max-height .2s ease,margin .2s ease;margin-top:0}
+.acct-menu.open{max-height:180px;margin-top:6px}
+.logout-btn{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;margin-top:3px;border:1px solid var(--ln);background:var(--surf);border-radius:var(--rs);cursor:pointer;color:var(--muted);font-size:11px;font-weight:600;transition:.12s;font-family:inherit;text-align:left}
+.logout-btn:first-child{margin-top:0}
 .logout-btn:hover{background:var(--sf2);color:var(--ink);border-color:var(--ln2)}
-.logout-btn svg{width:13px;height:13px;flex-shrink:0}
+.logout-btn svg{width:13px;height:13px;flex-shrink:0;opacity:.8}
+.side.collapsed .acct-menu{display:none}
 /* per-device nav tree */
 .dev-group{margin-bottom:4px}
 .dev-head{display:flex;align-items:center;gap:8px;padding:7px 11px;border-radius:var(--rs);cursor:pointer;color:var(--muted);font-size:12px;font-weight:600;transition:all .12s;width:100%;border:0;background:0;text-align:left;font-family:inherit}
@@ -152,6 +161,14 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .atbar{display:flex;align-items:center;gap:6px;padding:8px 22px;background:var(--sf2);border-bottom:1px solid var(--ln);flex-wrap:wrap}
 .atbar::before{content:"";width:3px;height:18px;border-radius:2px;background:var(--ac);margin-right:4px}
 .atbar .tl{font-size:9px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-right:6px}
+/* Hide the admin toolbar on config / meta pages where its buttons have no context */
+body[data-panel="orgsettings"] .atbar,
+body[data-panel="users"] .atbar,
+body[data-panel="audit"] .atbar,
+body[data-panel="policies"] .atbar,
+body[data-panel="system"] .atbar,
+body[data-panel="integrations"] .atbar,
+body[data-panel="summary"] .atbar{display:none}
 .ab{display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border:1px solid var(--ln);background:var(--bg2);border-radius:7px;cursor:pointer;color:var(--muted);font-size:10.5px;font-weight:600;transition:all .12s;white-space:nowrap;font-family:inherit}
 .ab:hover{background:var(--sf2);color:var(--ink);border-color:var(--ln2)}.ab:active{transform:scale(.96)}
 .ab.red{color:var(--err)}.ab.red:hover{background:var(--errW);border-color:var(--err)}
@@ -176,8 +193,11 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .pol-tab.on{color:var(--ac2);border-bottom-color:var(--ac)}
 
 /* === KPI TILES 3+2 === */
-.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px;animation:fadeUp .35s ease both}
-.tiles2{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:22px;animation:fadeUp .4s ease both}
+/* All 5 top-level stat tiles share one responsive grid.
+   Auto-fit means they flow as one row of 5 on wide screens, wrap evenly on narrower ones,
+   never leaving the awkward empty half-row that a hard 3+2 layout produced. */
+.tiles,.tiles2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:12px;animation:fadeUp .35s ease both}
+.tiles2{margin-bottom:22px}
 @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .tile{background:var(--glass);border:1px solid var(--gb);border-radius:var(--r);padding:16px 18px 12px;position:relative;overflow:hidden;box-shadow:var(--ss);transition:all .2s}
 .tile:hover{transform:translateY(-2px);border-color:var(--ln2);box-shadow:var(--sh)}
@@ -521,7 +541,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 .bell-shake svg{animation:bellShake .6s ease}
 .dfooter{text-align:center;padding:18px 0 6px;font-size:9px;color:var(--dim);letter-spacing:.04em}
 .charts.overview-charts{grid-template-columns:320px 1fr}
-@media(max-width:1040px){.charts{grid-template-columns:1fr}.charts .wide{grid-column:auto}.tiles{grid-template-columns:repeat(2,1fr)}.tiles2{grid-template-columns:1fr}.charts.overview-charts{grid-template-columns:1fr}}
+@media(max-width:1040px){.charts{grid-template-columns:1fr}.charts .wide{grid-column:auto}.charts.overview-charts{grid-template-columns:1fr}}
 @media(max-width:860px){.side,.side.collapsed{position:fixed;top:0;bottom:0;left:0;width:var(--sw);z-index:40;transform:translateX(-100%);transition:transform .22s;box-shadow:var(--sh)}.side.collapsed .hide-c{display:revert!important}.side.collapsed .logo-expand{display:none!important}.side.collapsed .sctog{display:grid!important}html.navopen .side{transform:translateX(0)}.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:35;display:none}html.navopen .scrim{display:block}.top .burger{display:grid}.entry{grid-template-columns:1fr}.kbh{display:none}.rmeta{display:none}.atbar{padding:7px 14px;overflow-x:auto}.tiles{grid-template-columns:1fr}.tiles2{grid-template-columns:1fr}.scroll{padding:14px 14px 48px}.heatmap{font-size:7px;gap:1px}.replay-controls select{max-width:70px}.dbar{grid-template-columns:1fr}.cc .cc-row{flex-direction:column}.cc .cc-meta{width:100%}.srow{flex-direction:column}.srch{min-width:0}}
 @media(max-width:480px){.top h1{font-size:14px}.top{padding:10px 14px;gap:8px}.atbar .ab{padding:4px 8px;font-size:9.5px}.tile .v{font-size:24px}.replay-screen{font-size:11px;padding:12px}.alrt{flex-direction:column;gap:8px}.alrt .a-icon{width:28px;height:28px}.alrt .a-meta{flex-wrap:wrap;gap:6px}.a-note-input{flex-direction:column}.a-note-field{width:100%}.tw{overflow-x:auto}table{min-width:600px}.clip-tabs,.clip-tabs2{flex-wrap:wrap}}
 /* print styles for executive summary */
@@ -529,7 +549,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 .scrim{display:none}
 </style>
 </head>
-<body>
+<body data-panel="dashboard">
 <div class="app">
 <aside class="side" id="side">
 <div class="logo">
@@ -550,7 +570,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div class="ni" data-scope="audit" title="Audit Log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg><span class="lb hide-c">Audit Log</span></div>
 </div>
 <div class="g"><h4 class="hide-c">System</h4>
-<div class="ni" data-scope="system" title="Agents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10" r="2"/></svg><span class="lb hide-c">Agents</span></div>
+<div class="ni" data-scope="system" title="Monitored PCs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10" r="2"/></svg><span class="lb hide-c">Monitored PCs</span></div>
 <div class="ni" data-scope="users" title="Users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="lb hide-c">Users</span></div>
 <div class="ni" data-scope="orgsettings" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lb hide-c">Settings</span></div>
 <div class="ni" data-scope="integrations" title="Integrations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 7a2 2 0 0 1 2-2h2M4 7v10a2 2 0 0 0 2 2h2"/><path d="M14 5h4a2 2 0 0 1 2 2v4"/><circle cx="17" cy="16" r="3"/><path d="M19.5 18.5L22 21"/></svg><span class="lb hide-c">Integrations</span></div>
@@ -560,10 +580,12 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </div>
 </nav>
 <div class="sfoot">
-<div class="user-bar" id="user-bar" style="display:none"><div class="uav" id="uav">?</div><div class="uinfo hide-c"><div class="uname" id="uname">User</div><div class="urole">Authenticated</div></div></div>
-<button class="logout-btn" id="chpw-btn" style="display:none" title="Change Password" onclick="document.getElementById('chpw-modal').style.display='flex'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="lb hide-c">Change Password</span></button>
-<button class="logout-btn" id="twofa-btn" style="display:none" title="Two-Factor Authentication" onclick="open2fa()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9.5 12l1.8 1.8 3.5-3.6"/></svg><span class="lb hide-c">Two-Factor <span id="twofa-badge" style="display:none;font-size:8px;font-weight:800;background:rgba(74,222,128,.15);color:#4ade80;padding:1px 5px;border-radius:5px;margin-left:4px;letter-spacing:.04em">ON</span></span></button>
+<button class="user-bar" id="user-bar" style="display:none" onclick="toggleAcct()"><div class="uav" id="uav">?</div><div class="uinfo hide-c"><div class="uname" id="uname">User</div><div class="urole" id="urole">Authenticated</div></div><svg class="ugear hide-c" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 18l6-6-6-6"/></svg></button>
+<div class="acct-menu" id="acct-menu">
+<button class="logout-btn" id="chpw-btn" style="display:none" title="Change Password" onclick="document.getElementById('chpw-modal').style.display='flex';closeAcct()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span class="lb hide-c">Change Password</span></button>
+<button class="logout-btn" id="twofa-btn" style="display:none" title="Two-Factor Authentication" onclick="open2fa();closeAcct()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9.5 12l1.8 1.8 3.5-3.6"/></svg><span class="lb hide-c">Two-Factor <span id="twofa-badge" style="display:none;font-size:8px;font-weight:800;background:rgba(74,222,128,.15);color:#4ade80;padding:1px 5px;border-radius:5px;margin-left:4px;letter-spacing:.04em">ON</span></span></button>
 <button class="logout-btn" id="logout-btn" style="display:none" title="Sign out" onclick="window.location='/logout'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span class="lb hide-c">Sign out</span></button>
+</div>
 <div class="policy hide-c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span>Consented policy-based monitoring. All data stays on-premises.</span></div></div>
 </aside>
 <!-- POLICY EDIT MODAL -->
@@ -655,7 +677,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div class="scrim" id="scrim"></div>
 <div class="main">
 <div class="top"><button class="burger" id="burger"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><div><div class="crumb"><span>Dashboards</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="10" height="10"><path d="M9 18l6-6-6-6"/></svg><b id="pgt">Dashboard</b></div><div class="sub" id="pgs">All monitored endpoints</div></div><div class="spacer"></div><span class="rmeta" id="rmeta">Updated just now</span><span class="lpill"><span class="dot"></span>Live</span><div class="sepv"></div><button class="tb" id="ref" title="Refresh (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg></button><button class="tb" id="vbtn" title="Table view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button><button class="tb" id="thm" title="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button></div>
-<div class="atbar"><span class="tl">Admin</span><button class="ab" id="xxlsx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Excel</button><button class="ab" id="xpdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>PDF</button><button class="ab" id="xcsv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>CSV</button><button class="ab red" id="xpurge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Purge</button><button class="ab red" id="xrdev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M9 10l6 0"/></svg>Remove Device</button><button class="ab" id="xclear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3l7 8v5l4 2v-7l7-8z"/></svg>Clear Filters</button><button class="ab" id="xnoise" title="Show/hide system noise like Alt+Tab, modifier keys, empty records"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Show Noise</button><div style="flex:1"></div><span style="font-size:9px;color:var(--dim);font-weight:600" id="xinfo"></span></div>
+<div class="atbar"><button class="ab" id="xxlsx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Excel</button><button class="ab" id="xpdf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>PDF</button><button class="ab" id="xcsv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>CSV</button><button class="ab red" id="xpurge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>Purge</button><button class="ab red" id="xrdev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M9 10l6 0"/></svg>Remove Device</button><button class="ab" id="xclear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3l7 8v5l4 2v-7l7-8z"/></svg>Clear Filters</button><button class="ab" id="xnoise" title="Show/hide system noise like Alt+Tab, modifier keys, empty records"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Show Noise</button><div style="flex:1"></div><span style="font-size:9px;color:var(--dim);font-weight:600" id="xinfo"></span></div>
 <div class="scroll" id="scroll">
 <div class="conn-ban" id="cban"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span id="ctxt">Can't reach server — retrying…</span></div>
 <!-- DASHBOARD CONTENT (hidden when viewing alerts/clipboard/audit) -->
@@ -671,13 +693,10 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </div>
 <!-- LIVE FEED + TOPOLOGY STRIP -->
 <div class="sec"><span class="h">Live Activity</span><span class="ln"></span><span class="meta" id="feed-meta">last 10 min &middot; <span class="live-dot"></span> streaming</span></div>
-<div class="card" style="margin-bottom:22px;padding:0;animation:fadeUp .4s ease both;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:0">
-  <div id="feed-list" style="padding:14px 18px;max-height:280px;overflow-y:auto"><div class="chempty" style="padding:48px 0;text-align:center">Waiting for activity&hellip;</div></div>
-  <div style="border-left:1px solid var(--ln);padding:14px 16px;background:var(--sf2);display:flex;flex-direction:column;gap:12px">
-    <div style="font-size:10px;font-weight:700;color:var(--faint);letter-spacing:2px">NETWORK</div>
-    <div id="topo" style="width:100%;min-height:120px;flex:1"></div>
-  </div>
+<div class="card" style="margin-bottom:22px;padding:0;animation:fadeUp .4s ease both;overflow:hidden">
+  <div id="feed-list" style="padding:12px 18px;max-height:280px;overflow-y:auto"><div class="chempty" style="padding:22px 0;text-align:center;font-size:12px;color:var(--faint)">Waiting for activity&hellip;</div></div>
 </div>
+<div id="topo" style="display:none"></div>
 
 <!-- DEVICES with RISK SCORES -->
 <div class="sec"><span class="h">Devices</span><span class="ln"></span><span class="ssum" id="ssum"></span></div>
@@ -787,11 +806,11 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <div id="au-chart" style="padding:0 0 16px"></div>
 <div id="au-list"></div>
 </div>
-<!-- SYSTEM / AGENTS -->
+<!-- MONITORED PCS -->
 <div id="system-panel" class="hidden">
-<div class="sec"><span class="h">System</span><span class="ln"></span><span class="meta">agent enrollment & tokens</span></div>
+<div class="sec"><span class="h">Monitored PCs</span><span class="ln"></span><span class="meta">each PC needs a secure token to send data</span></div>
 <div style="padding:0 0 12px;display:flex;gap:8px;align-items:center">
-<button class="ab" id="add-agent-btn" onclick="openAgentModal()" style="background:#6366f1;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M12 5v14M5 12h14"/></svg>Enroll Agent</button>
+<button class="ab" id="add-agent-btn" onclick="openAgentModal()" style="background:#6366f1;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:5px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M12 5v14M5 12h14"/></svg>Add a PC</button>
 <span style="font-size:10px;color:var(--dim);font-weight:600" id="agent-count"></span>
 </div>
 <div id="agents-list"></div>
@@ -799,7 +818,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <!-- AGENT ENROLL MODAL -->
 <div id="agent-modal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);align-items:center;justify-content:center">
 <div style="background:var(--surf);border:1px solid var(--ln);border-radius:var(--r);padding:28px 24px;width:420px;max-width:90vw;box-shadow:var(--sh)">
-<h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)" id="agent-modal-title">Enroll Agent</h3>
+<h3 style="margin:0 0 16px;font-size:16px;font-weight:800;color:var(--ink)" id="agent-modal-title">Add a PC</h3>
 <div id="agent-modal-err" style="display:none;background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:8px 12px;color:#fb7185;font-size:11px;font-weight:500;margin-bottom:12px"></div>
 <div id="agent-form">
 <label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Machine Name</label>
@@ -975,6 +994,7 @@ const $=id=>document.getElementById(id),LIMIT=300;let offset=0,view="timeline",s
 let currentPanel='dashboard';
 function switchPanel(panel,skipTitle){
   currentPanel=panel;
+  document.body.setAttribute('data-panel',panel);
   const panels={dashboard:'dash-content',alerts:'alert-panel',clipboard:'clip-panel',timeline:'timeline-panel',appusage:'appusage-panel',policies:'policies-panel',system:'system-panel',users:'users-panel',orgsettings:'orgsettings-panel',integrations:'integrations-panel',audit:'audit-panel',summary:'summary-panel'};
   Object.entries(panels).forEach(([k,id])=>{
     const el=$(id);if(el)el.classList.toggle('hidden',k!==panel);
@@ -985,7 +1005,7 @@ function switchPanel(panel,skipTitle){
     const scopeMap={dashboard:'all',alerts:'alerts',clipboard:'clipboard',timeline:'timeline',appusage:'appusage',policies:'policies',system:'system',users:'users',orgsettings:'orgsettings',integrations:'integrations',audit:'audit',summary:'summary'};
     const target=document.querySelector(`.ni[data-scope="${scopeMap[panel]}"]`);
     if(target)target.classList.add('on');
-    const titles={dashboard:['Dashboard','All monitored endpoints'],alerts:['Alert Center','Security intelligence & threat detection'],clipboard:['Clipboard','Copy/paste events across devices'],timeline:['Activity Timeline','Hourly activity breakdown by device'],appusage:['App Usage','Application usage analytics & trends'],policies:['Policy Engine','Detection rules & DLP patterns'],system:['System','Agent enrollment & tokens'],users:['Users','Accounts & role assignment'],orgsettings:['Settings','Organization & data retention'],integrations:['Integrations','Webhooks & SIEM export'],audit:['Audit Log','Admin activity tracking'],summary:['Executive Summary','Overview for management review']};
+    const titles={dashboard:['Dashboard','All monitored endpoints'],alerts:['Alert Center','Security intelligence & threat detection'],clipboard:['Clipboard','Copy/paste events across devices'],timeline:['Activity Timeline','Hourly activity breakdown by device'],appusage:['App Usage','Application usage analytics & trends'],policies:['Policy Engine','Detection rules & DLP patterns'],system:['Monitored PCs','PCs sending telemetry and their tokens'],users:['Users','Accounts & role assignment'],orgsettings:['Settings','Organization & data retention'],integrations:['Integrations','Webhooks & SIEM export'],audit:['Audit Log','Admin activity tracking'],summary:['Executive Summary','Overview for management review']};
     const[t,s]=titles[panel]||titles.dashboard;
     $('pgt').textContent=t;$('pgs').textContent=s;
   }
@@ -1174,7 +1194,15 @@ async function load(reset){if(reset){offset=0;records=[]}term=$('q').value;const
   records=records.concat(cleaned);offset+=rows.length;renderList();$('more').classList.toggle('hidden',rows.length<LIMIT);chips();loadAn()}
 async function meta(){const[m,s]=await Promise.all([api('/api/machines'),api('/api/stats')]);if(!m||!s)return;document.querySelectorAll('.tile.skel').forEach(t=>t.classList.remove('skel'));anim($('tk'),s.entries||0);anim($('tcl'),s.clipboard||0);/*last seen handled by agents*/anim($('c-all'),(s.entries||0)+(s.clipboard||0));anim($('c-clip'),s.clipboard||0);$('tkd').textContent=new Set(m.map(x=>x.user)).size+' users monitored';lastRef=Date.now();updRef();const machines=[...new Set(m.map(x=>x.machine))].filter(Boolean),users=[...new Set(m.map(x=>x.user))].filter(Boolean);const fillDev=(sel)=>{const v=sel.value;sel.innerHTML='<option value="">All devices</option>'+machines.map(x=>`<option value="${esc(x)}"${x===v?' selected':''}>${esc(deviceLabel(x))}</option>`).join('')};const fillUser=(sel)=>{const v=sel.value;sel.innerHTML='<option value="">All users</option>'+users.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('')};fillDev($('fm'));fillUser($('fu'));$('xinfo').textContent=`${machines.length} device${machines.length!==1?'s':''} \u00b7 ${users.length} user${users.length!==1?'s':''} \u00b7 ${((s.entries||0)+(s.clipboard||0)).toLocaleString()} records`;[$('delsel'),$('rdevsel')].forEach(sel=>{sel.innerHTML='<option value="">All devices</option>';machines.forEach(mc=>sel.insertAdjacentHTML('beforeend',`<option value="${esc(mc)}">${esc(deviceLabel(mc))}</option>`))});$('dct').textContent=machines.length;bind();setAct()}
 function cv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
-async function loadAn(){const p=params(),d=await api('/api/analytics?'+p);if(!d)return;dailyCache=d.daily||[];drawSpark($('spk'),dailyCache.map(x=>x.keys),cv('--ac'));drawSpark($('spcl'),dailyCache.map(x=>x.clips),cv('--vio'));drawAct(dailyCache);drawHrs(d.hour_of_day||[]);drawApps(d.top_apps||[]);drawAppsDonut(d.top_apps||[]);if($('donut-sub'))$('donut-sub').textContent=scope.machine?'Most used apps on '+deviceLabel(scope.machine):'Most used apps across all devices';anim($('ttd'),d.today||0);const tr=$('ttr'),v=d.trend_pct;if(v==null){tr.className='trend flat';tr.textContent='-'}else if(v>0){tr.className='trend up';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 15l6-6 6 6"/></svg>'+v+'%'}else if(v<0){tr.className='trend down';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6"/></svg>'+Math.abs(v)+'%'}else{tr.className='trend flat';tr.textContent='0%'}$('ansc').textContent=scope.machine?deviceLabel(scope.machine):($('fp').value||'all devices')}
+async function loadAn(){const p=params(),d=await api('/api/analytics?'+p);if(!d)return;dailyCache=d.daily||[];drawSpark($('spk'),dailyCache.map(x=>x.keys),cv('--ac'));drawSpark($('spcl'),dailyCache.map(x=>x.clips),cv('--vio'));drawAct(dailyCache);drawHrs(d.hour_of_day||[]);drawApps(d.top_apps||[]);drawAppsDonut(d.top_apps||[]);if($('donut-sub'))$('donut-sub').textContent=scope.machine?'Most used apps on '+deviceLabel(scope.machine):'Most used apps across all devices';anim($('ttd'),d.today||0);const tr=$('ttr'),v=d.trend_pct,today=d.today||0;
+/* Hide the trend chip and the "vs yesterday" label entirely when today has no activity.
+   Showing "↓100% vs yesterday" on a zero-activity day is misleading noise. */
+const trWrap=tr.parentElement;
+if(!today||v==null){trWrap.style.visibility='hidden'}
+else{trWrap.style.visibility='';
+  if(v>0){tr.className='trend up';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 15l6-6 6 6"/></svg>'+v+'%'}
+  else if(v<0){tr.className='trend down';tr.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M6 9l6 6 6-6"/></svg>'+Math.abs(v)+'%'}
+  else{tr.className='trend flat';tr.textContent='0%'}}$('ansc').textContent=scope.machine?deviceLabel(scope.machine):($('fp').value||'all devices')}
 function drawAct(daily){const el=$('chact');if(!daily.length||daily.every(d=>!d.keys&&!d.clips)){el.innerHTML='<div class="chempty">No data yet</div>';return}const W=760,H=180,PL=30,PR=10,PT=10,PB=22,n=daily.length,iw=W-PL-PR,ih=H-PT-PB;const nice=niceMax(Math.max(1,...daily.map(d=>Math.max(d.keys,d.clips))));const X=i=>PL+(n<=1?iw/2:iw*i/(n-1)),Y=v=>PT+ih-ih*v/nice;const line=k=>daily.map((d,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(d[k]).toFixed(1)}`).join(' ');const area=daily.map((d,i)=>`${i?'L':'M'}${X(i).toFixed(1)} ${Y(d.keys).toFixed(1)}`).join(' ')+` L${X(n-1).toFixed(1)} ${PT+ih} L${X(0).toFixed(1)} ${PT+ih} Z`;let g='',yl='';for(let i=0;i<=3;i++){const v=nice*i/3,y=Y(v);g+=`<line class="gridln" x1="${PL}" y1="${y}" x2="${W-PR}" y2="${y}"/>`;yl+=`<text class="axlab" x="${PL-5}" y="${y+3}" text-anchor="end">${fK(v)}</text>`}let xl='';const step=Math.ceil(n/7);daily.forEach((d,i)=>{if(i%step===0||i===n-1){const dd=new Date(d.date+'T00:00');xl+=`<text class="axlab" x="${X(i)}" y="${H-5}" text-anchor="middle">${dd.toLocaleDateString(undefined,{month:'short',day:'numeric'})}</text>`}});let dots='';daily.forEach((d,i)=>{dots+=`<rect class="ghit" x="${X(i)-iw/n/2}" y="${PT}" width="${iw/n}" height="${ih}" fill="transparent" style="cursor:pointer" onclick="filterDay('${d.date}')"><title>${new Date(d.date+'T00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}: ${d.keys} keys, ${d.clips} clip \u2014 click to filter</title></rect><circle class="svgdot" cx="${X(i)}" cy="${Y(d.keys)}" r="3.5" fill="${cv('--ac')}" stroke="${cv('--bg')}" stroke-width="2"/>`});el.innerHTML=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:180px"><defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${cv('--ac')}" stop-opacity=".2"/><stop offset="1" stop-color="${cv('--ac')}" stop-opacity="0"/></linearGradient></defs>${g}${yl}${xl}<path d="${area}" fill="url(#ag)"/><path class="svgline" d="${line('clips')}" stroke="${cv('--vio')}" stroke-opacity=".7" stroke-dasharray="4 3"/><path class="svgline" d="${line('keys')}" stroke="${cv('--ac')}"/>${dots}</svg>`}
 /* click day on chart to filter */
 function filterDay(date){$('fs').value=date+'T00:00';$('fe').value=date+'T23:59';load(1);toast('Filtered to '+new Date(date+'T00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'}),'info',2000)}
@@ -1438,6 +1466,11 @@ function applyRoleUI(){
   const urole=document.querySelector('.user-bar .urole');
   if(urole)urole.textContent=roleLabels[window._userRole]||'Authenticated';
 }
+/* Account popover — a single gear reveals the Change Password / 2FA / Sign out stack.
+   Clicking anywhere outside the sidebar footer (or any menu item) closes it. */
+function toggleAcct(){const ub=$('user-bar'),m=$('acct-menu');if(!ub||!m)return;const open=m.classList.toggle('open');ub.classList.toggle('open',open)}
+function closeAcct(){const ub=$('user-bar'),m=$('acct-menu');if(!m)return;m.classList.remove('open');if(ub)ub.classList.remove('open')}
+document.addEventListener('click',e=>{const sf=document.querySelector('.sfoot');if(sf&&!sf.contains(e.target))closeAcct()});
 async function loadSession(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){window._userRole=d.role||'admin';window._myUsername=d.username||'';$('user-bar').style.display='flex';$('logout-btn').style.display='flex';$('chpw-btn').style.display='flex';$('twofa-btn').style.display='flex';window._twofaEnabled=!!d.totp_enabled;$('twofa-badge').style.display=d.totp_enabled?'inline-block':'none';$('uname').textContent=d.display_name||d.username;$('uav').textContent=(d.display_name||d.username||'?').charAt(0).toUpperCase();applyRoleUI()}}catch(e){}}
 async function submitPasswordChange(){const err=$('chpw-err'),ok=$('chpw-ok'),btn=$('chpw-submit');err.style.display='none';ok.style.display='none';const cur=$('chpw-cur').value,np=$('chpw-new').value,cf=$('chpw-cfm').value;if(!cur||!np||!cf){err.textContent='All fields are required.';err.style.display='block';return}if(np!==cf){err.textContent='New passwords do not match.';err.style.display='block';return}if(np.length<8){err.textContent='Password must be at least 8 characters.';err.style.display='block';return}btn.disabled=true;btn.textContent='Changing…';try{const r=await fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({current:cur,new:np,confirm:cf})});const d=await r.json();if(r.ok){ok.textContent=d.message||'Password changed.';ok.style.display='block';err.style.display='none';$('chpw-cur').value='';$('chpw-new').value='';$('chpw-cfm').value='';setTimeout(()=>{$('chpw-modal').style.display='none';ok.style.display='none'},1500)}else{err.textContent=d.error||'Failed to change password.';err.style.display='block'}}catch(e){err.textContent='Network error.';err.style.display='block'}finally{btn.disabled=false;btn.textContent='Change'}}
 /* === TWO-FACTOR AUTH === */
