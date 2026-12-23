@@ -86,6 +86,7 @@ DEVICE_NAME     = _args.name   or _conf.get("NAME")   or os.environ.get("KL_DEVI
 UPLOAD_INTERVAL = int(os.environ.get("KL_UPLOAD_INTERVAL", "15"))   # seconds
 FLUSH_IDLE      = float(os.environ.get("KL_FLUSH_IDLE", "3.0"))     # flush a line after N s idle
 CLIPBOARD_POLL  = float(os.environ.get("KL_CLIPBOARD_POLL", "2.0")) # check clipboard every N s
+HEARTBEAT_EVERY = int(os.environ.get("KL_HEARTBEAT_EVERY", "30"))   # heartbeat every N s so dashboard sees agent as online when PC is on but idle
 LOG_DIR         = os.environ.get("KL_LOG_DIR", os.path.join(os.environ.get("PROGRAMDATA", "."), "LabMonitor"))
 LOG_FILE        = os.path.join(LOG_DIR, "capture.jsonl")
 STATE_FILE      = os.path.join(LOG_DIR, "upload_state.json")   # how many lines already uploaded
@@ -373,6 +374,34 @@ def get_clipboard_text():
         print(f"[LabMonitor] clipboard read error: {e}")
     return ""
 
+def heartbeat_loop(stop_event):
+    """Send a lightweight heartbeat every HEARTBEAT_EVERY seconds. This keeps
+    the dashboard showing the agent as 'online' even when the user is on the PC
+    but not typing (reading, meeting, watching a video). Without this, the
+    'last seen' only updates when a key is pressed or the clipboard changes,
+    so a PC that's on but quiet would wrongly appear offline after ~10 minutes."""
+    # First heartbeat right away so a freshly-started agent is visible immediately.
+    stop_event.wait(2.0)
+    while not stop_event.is_set():
+        try:
+            title, proc = get_active_window()
+            now = datetime.datetime.now().isoformat(timespec="milliseconds")
+            write_record({
+                "type": "heartbeat",
+                "machine": MACHINE,
+                "user": USER,
+                "window_title": title,
+                "process": proc,
+                "text": "",
+                "ts_start": now,
+                "ts_end": now,
+                "flush_reason": "heartbeat",
+            })
+        except Exception as e:
+            print(f"[LabMonitor] heartbeat error: {e}")
+        stop_event.wait(HEARTBEAT_EVERY)
+
+
 def clipboard_loop(stop_event):
     last_clip = get_clipboard_text()
     print(f"[LabMonitor] clipboard baseline: {len(last_clip)} chars (ignoring current content)")
@@ -417,6 +446,10 @@ def main():
     cb = threading.Thread(target=clipboard_loop, args=(stop_event,), daemon=True)
     cb.start()
     print("[LabMonitor] clipboard monitoring active")
+
+    hb = threading.Thread(target=heartbeat_loop, args=(stop_event,), daemon=True)
+    hb.start()
+    print(f"[LabMonitor] heartbeat every {HEARTBEAT_EVERY}s")
 
     def idle_watch():
         while not stop_event.is_set():
