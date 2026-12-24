@@ -58,11 +58,48 @@ for %%P in (
 )
 
 if "%PYW%"=="" (
-    echo [!] pythonw.exe not found for %TARGET_USER%.
-    echo     Have %TARGET_USER% run run.bat once first - that installs Python
-    echo     into their profile. Then re-run this admin installer.
-    pause
-    exit /b 1
+    echo [!] Python not found on this PC. Installing Python 3.12 system-wide...
+    echo     This usually takes 1-3 minutes.
+    echo.
+
+    REM Try winget first (available on Windows 10 1909+ / Windows 11).
+    winget --version >nul 2>&1
+    if not errorlevel 1 (
+        echo [+] Using winget...
+        winget install --id Python.Python.3.12 --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    ) else (
+        REM Fallback: download the official installer and run it silently.
+        echo [+] winget not available, downloading Python installer directly...
+        set "PYINST=%TEMP%\python-3.12.8-amd64.exe"
+        curl -L -o "!PYINST!" https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe
+        if not exist "!PYINST!" (
+            echo [!] Could not download Python installer. Check internet access.
+            pause
+            exit /b 1
+        )
+        "!PYINST!" /quiet InstallAllUsers=1 PrependPath=1 Include_pip=1
+        del "!PYINST!" >nul 2>&1
+    )
+
+    REM Re-scan for Python after install.
+    for %%P in (
+        "C:\Program Files\Python313\pythonw.exe"
+        "C:\Program Files\Python312\pythonw.exe"
+        "C:\Program Files\Python311\pythonw.exe"
+        "C:\Users\%TARGET_USER%\AppData\Local\Programs\Python\Python313\pythonw.exe"
+        "C:\Users\%TARGET_USER%\AppData\Local\Programs\Python\Python312\pythonw.exe"
+        "C:\Users\%TARGET_USER%\AppData\Local\Programs\Python\Python311\pythonw.exe"
+    ) do (
+        if exist %%P set "PYW=%%~P"
+    )
+
+    if "!PYW!"=="" (
+        echo [!] Python install seems to have failed. pythonw.exe still not found.
+        echo     Install Python 3.12 manually from https://www.python.org/downloads/
+        echo     with "Install for all users" checked, then re-run this script.
+        pause
+        exit /b 1
+    )
 )
 echo [+] Found Python:  %PYW%
 
