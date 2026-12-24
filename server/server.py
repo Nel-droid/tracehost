@@ -214,12 +214,40 @@ _EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}', re.I)
 # Apps considered messaging / sharing platforms
 _MSG_APPS = re.compile(r'telegram|whatsapp|signal|viber|messenger|discord|slack|teams', re.I)
 
+def _extract_password(text):
+    """Pull the first high-entropy single token out of text — the actual password
+    characters, not a snippet. Returns the cleaned token, or '' if none found."""
+    cleaned = _BRACKET_KEY_RE.sub(' ', text)
+    cleaned = _URL_RE.sub(' ', cleaned)
+    for word in re.split(r'\s+', cleaned):
+        word = word.strip('.,;:!?()[]{}"\'-')
+        if len(word) < 8:
+            continue
+        alpha_ratio = sum(1 for c in word if c.isalpha()) / len(word)
+        if alpha_ratio > 0.85:
+            continue
+        has_upper = bool(re.search(r'[A-Z]', word))
+        has_lower = bool(re.search(r'[a-z]', word))
+        has_digit = bool(re.search(r'[0-9]', word))
+        has_special = bool(re.search(r'[^A-Za-z0-9]', word))
+        complexity = sum([has_upper, has_lower, has_digit, has_special])
+        digit_ratio = sum(1 for c in word if c.isdigit()) / len(word)
+        if complexity >= 4 or (complexity >= 3 and has_digit and digit_ratio > 0.15):
+            return word
+    return ''
+
+
+def _extract_email(text):
+    m = _EMAIL_RE.search(text)
+    return m.group(0) if m else ''
+
+
 def _recent_pair_partner(record, want_email, window_sec=300):
     """Look back through records for the same machine+window: did the OTHER half of a
     credential pair appear within the last `window_sec` seconds?
       * want_email=True  -> look for a recent record containing an email address
       * want_email=False -> look for a recent record containing a password-like token
-    Returns a short snippet of the partner record's text, or None.
+    Returns the actual extracted value (email or password), or '' if nothing matched.
     Keeps correlation lightweight — no cross-session joins, just 'same window, recent'.
     """
     try:
@@ -236,13 +264,17 @@ def _recent_pair_partner(record, want_email, window_sec=300):
             t = (r["text"] or "").strip()
             if not t:
                 continue
-            if want_email and _EMAIL_RE.search(t):
-                return t[:60]
-            if (not want_email) and _looks_like_password(t):
-                return t[:60]
+            if want_email:
+                em = _extract_email(t)
+                if em:
+                    return em
+            else:
+                pw = _extract_password(t)
+                if pw:
+                    return pw
     except Exception:
         pass
-    return None
+    return ''
 
 
 def _scan_record(record):
@@ -276,37 +308,46 @@ def _scan_record(record):
         has_passlike = _looks_like_password(text)
 
         if not approved and (has_cred_label or has_email or has_passlike):
-            # Same record carries both halves → immediate credential pair.
-            # Otherwise, look back 5 min for the opposite half from the same window.
-            partner = None
-            both_here = has_email and has_passlike
-            if not both_here:
-                if has_email:
-                    partner = _recent_pair_partner(record, want_email=False)
-                elif has_passlike:
-                    partner = _recent_pair_partner(record, want_email=True)
+            # Extract the actual values from this record...
+            email_here = _extract_email(text)
+            pw_here = _extract_password(text)
+            # ...and look back 5 min in the same window for whichever half is missing.
+            email_val = email_here or (_recent_pair_partner(record, want_email=True) if has_passlike else '')
+            pw_val = pw_here or (_recent_pair_partner(record, want_email=False) if has_email else '')
 
-            if has_cred_label or both_here or partner:
-                paired_note = "same message" if both_here else (f"paired with earlier '{partner}'" if partner else "labelled 'password:' or similar")
+            if email_val and pw_val:
+                # Full credential pair — show BOTH values side by side, no hunting.
+                when = "same message" if (email_here and pw_here) else "within 5 min, same chat"
                 alerts.append({
                     "severity": "critical",
                     "category": "credential_sharing",
                     "title": f"Credential pair shared in {app_name}",
-                    "detail": f"Email + password detected in chat with '{contact}' ({paired_note}). Text: {text[:150]}",
+                    "detail": (f"Chat with '{contact}' ({when}).\n"
+                               f"Email:    {email_val}\n"
+                               f"Password: {pw_val}"),
                 })
-            elif has_email:
+            elif has_cred_label:
+                alerts.append({
+                    "severity": "critical",
+                    "category": "credential_sharing",
+                    "title": f"Credential labelled text shared in {app_name}",
+                    "detail": f"Chat with '{contact}'. Text contains 'password:' or similar label.\nText: {text[:200]}",
+                })
+            elif email_val:
                 alerts.append({
                     "severity": "medium",
                     "category": "email_in_chat",
                     "title": f"Email address shared in {app_name}",
-                    "detail": f"Email address detected in chat with '{contact}'. Often the first half of a credential share — watch for a password nearby. Text: {text[:120]}",
+                    "detail": (f"Chat with '{contact}'. Often the first half of a credential share.\n"
+                               f"Email: {email_val}"),
                 })
-            elif has_passlike:
+            elif pw_val:
                 alerts.append({
                     "severity": "high",
                     "category": "credential_sharing",
                     "title": f"Possible password shared in {app_name}",
-                    "detail": f"High-entropy string (likely password) sent to '{contact}'. Text: {text[:120]}",
+                    "detail": (f"Chat with '{contact}'. High-entropy string (likely password) sent.\n"
+                               f"Password: {pw_val}"),
                 })
 
     # --- Rule 3: Password typed in a login page (informational) ---
