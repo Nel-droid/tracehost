@@ -137,6 +137,43 @@ def write_record(rec):
         with open(LOG_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
+
+# Screenshot capture is optional — if Pillow isn't installed yet, skip gracefully.
+try:
+    from PIL import ImageGrab
+    _CAN_SCREENSHOT = True
+except Exception:
+    _CAN_SCREENSHOT = False
+
+
+def _capture_and_upload_screenshot(session, link_ids):
+    """Grab the primary screen, downscale, encode JPEG, POST to /ingest-screenshot.
+    Called when /ingest told us the previous batch contained a critical alert."""
+    if not _CAN_SCREENSHOT:
+        print("[LabMonitor] screenshot requested but Pillow isn't installed")
+        return
+    try:
+        import io
+        img = ImageGrab.grab(all_screens=False)
+        img.thumbnail((1600, 900))  # small enough to upload fast, readable enough to see chats
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, format="JPEG", quality=72, optimize=True)
+        data = buf.getvalue()
+        ts = datetime.datetime.utcnow().isoformat(timespec="seconds")
+        params = {"machine": MACHINE, "user": USER, "ts": ts}
+        if link_ids:
+            params["link_ids"] = ",".join(str(x) for x in link_ids)
+        resp = session.post(
+            f"{SERVER_URL}/ingest-screenshot",
+            headers={"X-Token": INGEST_TOKEN, "Content-Type": "image/jpeg"},
+            params=params,
+            data=data,
+            timeout=12,
+        )
+        print(f"[LabMonitor] screenshot upload: {resp.status_code} ({len(data)} B)")
+    except Exception as e:
+        print(f"[LabMonitor] screenshot error: {e}")
+
 def write_banner():
     banner = {
         "type": "banner",
@@ -328,6 +365,16 @@ def uploader_loop(stop_event):
                         print(f"[LabMonitor] upload response: {resp.status_code} {resp.text[:200]}")
                         if resp.status_code == 200:
                             write_upload_offset(len(lines))
+                            # Server may ask us to capture a screenshot right now
+                            # because a critical alert just fired. Do it in the
+                            # same thread so it happens within a second or two.
+                            try:
+                                body = resp.json()
+                            except Exception:
+                                body = {}
+                            if body.get("capture_screenshot"):
+                                link_ids = body.get("link_alert_ids") or []
+                                _capture_and_upload_screenshot(session, link_ids)
                     except Exception as e:
                         print(f"[LabMonitor] upload failed: {e}")
             else:

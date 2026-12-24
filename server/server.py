@@ -41,7 +41,7 @@ import urllib.request
 import urllib.error
 from collections import defaultdict
 from functools import wraps
-from flask import Flask, request, jsonify, render_template, Response, session, redirect, url_for, g
+from flask import Flask, request, jsonify, render_template, Response, session, redirect, url_for, g, send_file, abort
 
 # ---------------------------------------------------------------------------
 # Rate limiter  (per-IP + per-username, in-memory)
@@ -97,6 +97,7 @@ except ImportError:
 # ---------------------------------------------------------------------------
 INGEST_TOKEN = os.environ.get("KL_TOKEN", "change-me-shared-lab-token")
 DB_PATH      = os.environ.get("KL_DB", os.path.join(os.path.dirname(__file__), "capture.db"))
+SCREENSHOT_DIR = os.environ.get("KL_SCREENSHOT_DIR", os.path.join(os.path.dirname(__file__), "screenshots"))
 HOST         = os.environ.get("KL_HOST", "0.0.0.0")
 PORT         = int(os.environ.get("KL_PORT", "8000"))
 
@@ -415,6 +416,9 @@ def _process_alerts(record, record_id, org_id, fire_webhooks=True):
 
     fire_webhooks=False is used by the startup rescan so a restart doesn't
     re-deliver the entire alert history to configured endpoints.
+
+    Returns (highest_severity_rank_fired, [alert_ids]) so /ingest can decide
+    whether to ask the agent for a screenshot of the current screen state.
     """
     alerts = _scan_record(record)
     # Also evaluate custom policies from the DB
@@ -424,14 +428,18 @@ def _process_alerts(record, record_id, org_id, fire_webhooks=True):
     except Exception:
         pass
     if not alerts:
-        return
+        return 0, []
     conn = get_db()
     now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    alert_ids = []
+    top_rank = 0
     for a in alerts:
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO alerts (org_id,severity,category,title,detail,machine,user,record_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
             (org_id, a["severity"], a["category"], a["title"], a["detail"],
              record.get("machine",""), record.get("user",""), record_id, now))
+        alert_ids.append(cur.lastrowid)
+        top_rank = max(top_rank, _SEVERITY_RANK.get(a.get("severity", "low"), 0))
     conn.commit()
     conn.close()
     if fire_webhooks:
@@ -445,6 +453,7 @@ def _process_alerts(record, record_id, org_id, fire_webhooks=True):
             _send_telegram_alerts(org_id, alerts, record)
         except Exception:
             pass
+    return top_rank, alert_ids
 
 
 # ---------------------------------------------------------------------------
@@ -763,6 +772,29 @@ def init_db():
     """)
     _add_column_if_missing(conn, "audit_log", "org_id", "INTEGER NOT NULL DEFAULT 1")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_org ON audit_log(org_id)")
+    # --- Screenshots ---
+    # Agent uploads a JPEG when the server flagged the previous /ingest response
+    # with capture_screenshot=True (a critical alert just fired). We keep the
+    # file on disk under SCREENSHOT_DIR and only a reference in the DB so the
+    # table stays small.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS screenshots (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id     INTEGER NOT NULL DEFAULT 1,
+            machine    TEXT NOT NULL DEFAULT '',
+            user       TEXT NOT NULL DEFAULT '',
+            taken_at   TEXT,
+            filename   TEXT NOT NULL,
+            size       INTEGER DEFAULT 0,
+            alert_id   INTEGER
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_screenshots_org_time ON screenshots(org_id, taken_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_screenshots_alert ON screenshots(alert_id)")
+    try:
+        os.makedirs(SCREENSHOT_DIR, exist_ok=True)
+    except Exception:
+        pass
     # --- Users table (RBAC) ---
     conn.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -1377,13 +1409,88 @@ def ingest():
     # Get the last N inserted IDs
     last_id = conn.execute("SELECT MAX(id) FROM records").fetchone()[0] or 0
     conn.close()
+    # Collect alert IDs so a follow-up screenshot can be linked to them.
+    top_sev_rank = 0
+    recent_alert_ids = []
     for i, r in enumerate(records):
         rid = last_id - len(records) + 1 + i
         try:
-            _process_alerts(r, rid, org_id)
+            rank, aids = _process_alerts(r, rid, org_id)
+            if rank > top_sev_rank:
+                top_sev_rank = rank
+            recent_alert_ids.extend(aids)
         except Exception:
             pass  # detection must never break ingest
-    return jsonify({"stored": len(records)}), 200
+    # Ask the agent for a screenshot when a critical alert just fired (rank 3).
+    # The agent sends it to /ingest-screenshot and we link it to recent_alert_ids.
+    resp = {"stored": len(records)}
+    if top_sev_rank >= _SEVERITY_RANK.get("critical", 3):
+        resp["capture_screenshot"] = True
+        resp["link_alert_ids"] = recent_alert_ids[-5:]
+    return jsonify(resp), 200
+
+
+# ---------------------------------------------------------------------------
+# Screenshot ingest + serve
+# ---------------------------------------------------------------------------
+@app.route("/ingest-screenshot", methods=["POST"])
+def ingest_screenshot():
+    """Agent uploads a JPEG when /ingest previously signalled capture_screenshot.
+    Query params: machine, user, ts, link_ids (comma-separated alert IDs)."""
+    token = request.headers.get("X-Token", "")
+    agent_machine, org_id = _validate_ingest_token(token)
+    if not agent_machine:
+        return jsonify({"error": "unauthorized"}), 401
+    data = request.get_data()
+    if not data or len(data) < 500:
+        return jsonify({"error": "empty or too small"}), 400
+    if len(data) > 4 * 1024 * 1024:
+        return jsonify({"error": "max 4MB per screenshot"}), 413
+    machine = request.args.get("machine", "")[:120]
+    user = request.args.get("user", "")[:60]
+    ts = request.args.get("ts", "") or datetime.datetime.utcnow().isoformat(timespec="seconds")
+    link_ids = request.args.get("link_ids", "")
+    try:
+        os.makedirs(SCREENSHOT_DIR, exist_ok=True)
+        fname = f"{org_id}_{secrets.token_urlsafe(10)}.jpg"
+        path = os.path.join(SCREENSHOT_DIR, fname)
+        with open(path, "wb") as fh:
+            fh.write(data)
+    except Exception as e:
+        return jsonify({"error": f"write failed: {e}"}), 500
+    conn = get_db()
+    cur = conn.execute(
+        "INSERT INTO screenshots (org_id, machine, user, taken_at, filename, size) VALUES (?,?,?,?,?,?)",
+        (org_id, machine, user, ts, fname, len(data)))
+    ssid = cur.lastrowid
+    # Link to the alerts that triggered the capture.
+    if link_ids:
+        for aid in link_ids.split(",")[:5]:
+            try:
+                aid_int = int(aid.strip())
+                conn.execute("UPDATE screenshots SET alert_id=? WHERE id=?", (aid_int, ssid))
+                break  # one link is enough for the first screenshot
+            except (ValueError, TypeError):
+                continue
+    conn.commit()
+    conn.close()
+    return jsonify({"stored": ssid, "bytes": len(data)}), 200
+
+
+@app.route("/screenshots/<int:ssid>")
+@login_required
+def serve_screenshot(ssid):
+    conn = get_db()
+    row = conn.execute(
+        "SELECT filename FROM screenshots WHERE id=? AND org_id=?",
+        (ssid, current_org_id())).fetchone()
+    conn.close()
+    if not row:
+        abort(404)
+    path = os.path.join(SCREENSHOT_DIR, row["filename"])
+    if not os.path.exists(path):
+        abort(404)
+    return send_file(path, mimetype="image/jpeg", max_age=3600)
 
 
 # ---------------------------------------------------------------------------
@@ -3241,9 +3348,24 @@ def api_alerts():
     params.append(limit)
     rows = conn.execute(q, params).fetchall()
     total_unack = conn.execute("SELECT COUNT(*) c FROM alerts WHERE acknowledged=0 AND org_id=?", (current_org_id(),)).fetchone()["c"]
+    # Attach screenshot IDs to any alert that has one (so the UI can show a thumbnail).
+    alert_ids = [r["id"] for r in rows]
+    ss_map = {}
+    if alert_ids:
+        placeholders = ",".join("?" for _ in alert_ids)
+        ss_rows = conn.execute(
+            f"SELECT alert_id, id FROM screenshots WHERE org_id=? AND alert_id IN ({placeholders})",
+            [current_org_id()] + alert_ids).fetchall()
+        ss_map = {r["alert_id"]: r["id"] for r in ss_rows}
     conn.close()
+    out = []
+    for r in rows:
+        d = dict(r)
+        if r["id"] in ss_map:
+            d["screenshot_id"] = ss_map[r["id"]]
+        out.append(d)
     return jsonify({
-        "alerts": [dict(r) for r in rows],
+        "alerts": out,
         "unacknowledged": total_unack,
     })
 
