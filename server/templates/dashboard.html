@@ -726,14 +726,20 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 <!-- DASHBOARD CONTENT (hidden when viewing alerts/clipboard/audit) -->
 <div id="dash-content">
 <!-- 3+2 tiles -->
-<div class="tiles"><div class="tile c1 skel"><div class="tic" style="background:var(--acW);color:var(--ac)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div><div class="k">Keystrokes</div><div class="v" id="tk">-</div><div class="d" id="tkd">records</div><div class="spark" id="spk"></div></div><div class="tile c2 skel"><div class="tic" style="background:rgba(167,139,250,.1);color:var(--vio)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></div><div class="k">Clipboard</div><div class="v" id="tcl">-</div><div class="d">copy/paste events</div><div class="spark" id="spcl"></div></div><div class="tile c3 skel"><div class="tic" style="background:var(--okW);color:var(--ok)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div><div class="k">Devices Online</div><div class="v" id="ton">-</div><div class="d" id="tond">enrolled</div></div></div>
+<!-- Keystroke count removed — the raw number isn't actionable for operators;
+     keep the hidden element around so JS that updates #tk / #spk still works. -->
+<div class="tiles"><div class="tile c2 skel"><div class="tic" style="background:rgba(167,139,250,.1);color:var(--vio)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></div><div class="k">Clipboard</div><div class="v" id="tcl">-</div><div class="d">copy/paste events</div><div class="spark" id="spcl"></div></div><div class="tile c3 skel"><div class="tic" style="background:var(--okW);color:var(--ok)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div><div class="k">Devices Online</div><div class="v" id="ton">-</div><div class="d" id="tond">enrolled</div></div></div>
+<div style="display:none"><span id="tk"></span><span id="spk"></span><span id="tkd"></span></div>
 <div class="tiles2"><div class="tile c4 skel"><div class="tic" style="background:var(--warnW);color:var(--warn)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg></div><div class="k">Activity Today</div><div class="v" id="ttd">-</div><div class="d"><span id="ttr" class="trend flat">-</span> vs yesterday</div></div><div class="tile c5 skel" style="--err:#fb7185" id="tcred"><div class="tic" style="background:var(--errW);color:var(--err)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div><div class="k">Credentials Found</div><div class="v" id="tcredv">-</div><div class="d" id="tcredd">passwords &amp; keys detected</div></div></div>
-<!-- OVERVIEW CHARTS: composition donut + who's-at-risk ranking -->
-<div class="sec"><span class="h">Overview</span><span class="ln"></span><span class="meta">app usage &amp; risk exposure</span></div>
-<div class="charts overview-charts" style="margin-bottom:22px">
-  <div class="card" style="padding:18px"><div class="ch"><div><div class="ct">Top Applications</div><div class="cs" id="donut-sub">Most used apps across all devices</div></div></div><div id="donut-wrap" style="display:flex;align-items:center;gap:18px;padding:6px 0 0"></div></div>
-  <div class="card" style="padding:18px"><div class="ch"><div><div class="ct">Who's at Risk</div><div class="cs">Devices ranked by current risk score</div></div></div><div id="risk-rank" style="padding:4px 0 0"></div></div>
+<!-- Overview: a single full-width Top Applications chart (bigger + bar-chart form)
+     instead of the small donut + risk-rank pair. Easier to read and click. -->
+<div class="sec"><span class="h">Overview</span><span class="ln"></span><span class="meta" id="donut-sub">most used apps</span></div>
+<div class="card" style="padding:22px 26px 24px;margin-bottom:22px">
+  <div class="ch" style="margin-bottom:14px"><div><div class="ct">Top Applications</div><div class="cs">Click an app to see only its activity</div></div></div>
+  <div id="donut-wrap" style="padding:4px 0 0;min-height:260px"></div>
 </div>
+<!-- Hidden stubs so legacy JS that touches #risk-rank doesn't throw. -->
+<div id="risk-rank" style="display:none"></div>
 <!-- LIVE FEED + TOPOLOGY STRIP -->
 <div class="sec"><span class="h">Live Activity</span><span class="ln"></span><span class="meta" id="feed-meta">last 10 min &middot; <span class="live-dot"></span> streaming</span></div>
 <div class="card" style="margin-bottom:22px;padding:0;animation:fadeUp .4s ease both;overflow:hidden">
@@ -1254,50 +1260,45 @@ function drawHrs(hod){const el=$('chhrs');if(!hod.length||hod.every(v=>!v)){el.i
    filters the Activity view to just that app (scoped to the active device if any). */
 function drawApps(apps){const el=$('chapps');if(!apps.length){el.innerHTML='<div class="chempty">No data yet</div>';return}const mx=Math.max(1,...apps.map(a=>a.count));el.innerHTML='<div style="padding:3px 0 5px">'+apps.slice(0,7).map(a=>{const nm=appN(a.app),c=appC(a.app);const raw=JSON.stringify(a.app).replace(/"/g,'&quot;');return `<button class="hbarrow" onclick="filterByApp(${raw},scope.machine)" title="Show only ${esc(nm)} activity" style="border:0;background:transparent;width:100%;text-align:left;cursor:pointer;font-family:inherit;color:inherit;padding:0"><span class="nm"><span class="ico" style="background:${c}">${esc(nm.charAt(0).toUpperCase())}</span>${esc(nm)}</span><span class="hbartrack"><span class="hbarfill" style="width:${(a.count/mx*100).toFixed(1)}%;background:${c}"></span></span><span class="vn">${a.count.toLocaleString()}</span></button>`}).join('')+'</div>'}
 function niceMax(m){const p=Math.pow(10,Math.floor(Math.log10(m))),r=m/p;return(r<=1?1:r<=2?2:r<=5?5:10)*p}function fK(v){v=Math.round(v);return v>=1000?(v/1000).toFixed(v%1000?1:0)+'k':v}
-/* === TOP APPS DONUT (aggregate, or scoped to one device via scope.machine) === */
+/* === TOP APPS HORIZONTAL BAR CHART ===
+   Replaces the small donut + legend combo. Full width, 10 slots, big labels,
+   easy to click. Each row is its own filter button. "Other" aggregates leftovers
+   but stays non-clickable since it isn't a single process. */
 function drawAppsDonut(topApps){
   const wrap=$('donut-wrap');if(!wrap)return;
-  if(!topApps||!topApps.length){wrap.innerHTML='<div class="chempty" style="padding:30px 0">No activity yet</div>';return}
-  /* top 5 apps direct-labeled; the rest fold into "Other" so a 9th app never gets a cycled hue */
+  if(!topApps||!topApps.length){
+    wrap.innerHTML='<div class="chempty" style="padding:44px 0;text-align:center;color:var(--faint)">No activity yet</div>';
+    return;
+  }
   const sorted=topApps.slice().sort((a,b)=>b.count-a.count);
-  const head=sorted.slice(0,5);
-  const otherCount=sorted.slice(5).reduce((s,a)=>s+a.count,0);
-  /* Preserve the raw process name on each segment so the legend row can filter by it.
-     "Other" has no single raw name, so it's not clickable (it aggregates multiple apps). */
+  const head=sorted.slice(0,10);
+  const otherCount=sorted.slice(10).reduce((s,a)=>s+a.count,0);
   const segs=head.map(a=>({name:appN(a.app),raw:a.app,count:a.count,color:appC(a.app)}));
   if(otherCount>0)segs.push({name:'Other',raw:'',count:otherCount,color:cv('--faint')});
   const total=segs.reduce((s,x)=>s+x.count,0);
-  const r=46,cx=58,cy=58,circ=2*Math.PI*r,strokeW=16;
-  const gap=segs.length>1?2:0;
-  let offset=0,arcs='';
-  segs.forEach(s=>{
-    const len=circ*(s.count/total);
-    arcs+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="${strokeW}" stroke-dasharray="${Math.max(0,len-gap)} ${circ-len+gap}" stroke-dashoffset="${-offset}" stroke-linecap="round"/>`;
-    offset+=len;
-  });
-  const donut=`<div style="position:relative;width:116px;height:116px;flex-shrink:0">
-    <svg viewBox="0 0 116 116" width="116" height="116" style="transform:rotate(-90deg)">
-      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${cv('--sf2')}" stroke-width="${strokeW}"/>
-      ${arcs}
-    </svg>
-    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:none">
-      <div style="font-size:20px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums">${fK(total)}</div>
-      <div style="font-size:8.5px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:.06em">events</div>
-    </div>
-  </div>`;
-  /* Each legend row is a button that filters Activity to that app. "Other" stays plain
-     because it's an aggregate of several processes and can't be filtered by one name. */
-  const legend=`<div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;max-height:140px;overflow-y:auto">${segs.map(s=>{
+  const mx=Math.max(1,...segs.map(s=>s.count));
+
+  const rows=segs.map(s=>{
     const pct=Math.round(s.count/total*100);
+    const bar=Math.max(2,s.count/mx*100);
     const clickable=!!s.raw;
     const raw=JSON.stringify(s.raw||'').replace(/"/g,'&quot;');
-    const base=`display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:5px;border:0;background:transparent;width:100%;text-align:left;color:inherit;font-family:inherit`;
-    const inner=`<span style="width:10px;height:10px;border-radius:3px;background:${s.color};flex-shrink:0"></span><span style="font-size:12px;color:var(--ink);font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.name)}">${esc(s.name)}</span><span style="font-size:11.5px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;flex-shrink:0">${pct}%</span>`;
-    return clickable
-      ? `<button class="donut-row" onclick="filterByApp(${raw},scope.machine)" title="Show only ${esc(s.name)} activity" style="${base};cursor:pointer;transition:background .12s" onmouseover="this.style.background='var(--sf2)'" onmouseout="this.style.background='transparent'">${inner}</button>`
-      : `<div style="${base}">${inner}</div>`;
-  }).join('')}</div>`;
-  wrap.innerHTML=donut+legend;
+    const tag=clickable?'button':'div';
+    const act=clickable?`onclick="filterByApp(${raw},scope.machine)" title="Show only ${esc(s.name)} activity"`:'';
+    const cursor=clickable?'cursor:pointer':'cursor:default';
+    return `<${tag} class="toprow" ${act} style="display:grid;grid-template-columns:150px 1fr 90px 60px;align-items:center;gap:14px;padding:10px 12px;border:0;background:transparent;width:100%;text-align:left;color:inherit;font-family:inherit;border-radius:8px;transition:background .12s;${cursor}" onmouseover="this.style.background='var(--sf2)'" onmouseout="this.style.background='transparent'">
+      <span style="display:flex;align-items:center;gap:10px;min-width:0"><span style="width:12px;height:12px;border-radius:3px;background:${s.color};flex-shrink:0"></span><span style="font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.name)}">${esc(s.name)}</span></span>
+      <span style="height:14px;background:var(--sf2);border-radius:6px;overflow:hidden"><span style="display:block;height:100%;width:${bar.toFixed(1)}%;background:${s.color};border-radius:6px"></span></span>
+      <span style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;text-align:right">${s.count.toLocaleString()}</span>
+      <span style="font-family:var(--mono);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right">${pct}%</span>
+    </${tag}>`;
+  }).join('');
+
+  wrap.innerHTML=`<div style="display:flex;flex-direction:column;gap:2px">${rows}</div>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--ln);display:flex;justify-content:space-between;font-size:11px;color:var(--faint);font-family:var(--mono)">
+      <span>${segs.length} app${segs.length===1?'':'s'}</span>
+      <span>${total.toLocaleString()} events total</span>
+    </div>`;
 }
 /* === GENERIC MULTI-SEGMENT DONUT (severity mix, etc.) === */
 function drawSeverityDonut(crit,high,med){

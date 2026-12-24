@@ -170,12 +170,24 @@ _CRED_SHARE_PATTERNS = [
 ]
 
 # High-entropy string detector — catches bare passwords like "n9&8G*GTj58ksksbwgL&1"
+# Agent writes special keys as bracketed tokens — [BACKSPACE], [F2], [CTRL_L],
+# [<100>] (VK code), etc. Those are high-entropy by accident, not passwords.
+_BRACKET_KEY_RE = re.compile(r'\[[^\]]{1,20}\]')
+# URLs (youtube links, pasted addresses, etc.) look high-entropy too but aren't creds.
+_URL_RE = re.compile(r'https?://\S+', re.I)
+
+
 def _looks_like_password(text):
     """Check if text contains a high-entropy string that looks like a password.
     Must be a single token (no spaces), 8+ chars, with mixed character classes
-    AND not look like a normal English word or sentence fragment.
+    AND not look like a normal English word, a URL, or bracketed special-key noise.
     """
-    for word in re.split(r'\s+', text):
+    # Strip agent's bracket-encoded special keys and URLs before checking —
+    # a sequence of [BACKSPACE][F2][<100>] etc. is not a credential, it's just
+    # noise from the keystroke encoder.
+    cleaned = _BRACKET_KEY_RE.sub(' ', text)
+    cleaned = _URL_RE.sub(' ', cleaned)
+    for word in re.split(r'\s+', cleaned):
         word = word.strip('.,;:!?()[]{}"\'-')
         if len(word) < 8:
             continue
