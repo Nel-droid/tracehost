@@ -1278,16 +1278,22 @@ function drawAppsDonut(topApps){
   const total=segs.reduce((s,x)=>s+x.count,0);
   const mx=Math.max(1,...segs.map(s=>s.count));
 
+  const activeFilter=($('fp').value||'').toLowerCase();
   const rows=segs.map(s=>{
     const pct=Math.round(s.count/total*100);
     const bar=Math.max(2,s.count/mx*100);
     const clickable=!!s.raw;
+    const isActive=clickable && (s.raw||'').toLowerCase()===activeFilter;
     const raw=JSON.stringify(s.raw||'').replace(/"/g,'&quot;');
     const tag=clickable?'button':'div';
-    const act=clickable?`onclick="filterByApp(${raw},scope.machine)" title="Show only ${esc(s.name)} activity"`:'';
+    const act=clickable?`onclick="filterByApp(${raw},scope.machine)" title="${isActive?'Click to clear filter':'Show only '+esc(s.name)+' activity'}"`:'';
     const cursor=clickable?'cursor:pointer':'cursor:default';
-    return `<${tag} class="toprow" ${act} style="display:grid;grid-template-columns:150px 1fr 90px 60px;align-items:center;gap:14px;padding:10px 12px;border:0;background:transparent;width:100%;text-align:left;color:inherit;font-family:inherit;border-radius:8px;transition:background .12s;${cursor}" onmouseover="this.style.background='var(--sf2)'" onmouseout="this.style.background='transparent'">
-      <span style="display:flex;align-items:center;gap:10px;min-width:0"><span style="width:12px;height:12px;border-radius:3px;background:${s.color};flex-shrink:0"></span><span style="font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.name)}">${esc(s.name)}</span></span>
+    const bg=isActive?'var(--acW)':'transparent';
+    const bd=isActive?`box-shadow:inset 3px 0 0 var(--ac);`:'';
+    const hoverIn=clickable?`onmouseover="this.style.background='${isActive?'var(--acW)':'var(--sf2)'}'" onmouseout="this.style.background='${bg}'"`:'';
+    const nameExtra=isActive?`<span style="font-family:var(--mono);font-size:9px;font-weight:700;color:var(--ac);background:var(--acW);padding:2px 7px;border-radius:4px;letter-spacing:.06em;margin-left:6px">SELECTED \u00d7</span>`:'';
+    return `<${tag} class="toprow${isActive?' on':''}" ${act} style="display:grid;grid-template-columns:150px 1fr 90px 60px;align-items:center;gap:14px;padding:10px 12px;border:0;background:${bg};width:100%;text-align:left;color:inherit;font-family:inherit;border-radius:8px;transition:background .12s;${cursor};${bd}" ${hoverIn}>
+      <span style="display:flex;align-items:center;gap:6px;min-width:0"><span style="width:12px;height:12px;border-radius:3px;background:${s.color};flex-shrink:0"></span><span style="font-size:13px;font-weight:${isActive?'700':'600'};color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(s.name)}">${esc(s.name)}</span>${nameExtra}</span>
       <span style="height:14px;background:var(--sf2);border-radius:6px;overflow:hidden"><span style="display:block;height:100%;width:${bar.toFixed(1)}%;background:${s.color};border-radius:6px"></span></span>
       <span style="font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;text-align:right">${s.count.toLocaleString()}</span>
       <span style="font-family:var(--mono);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right">${pct}%</span>
@@ -1752,9 +1758,18 @@ async function loadAppUsage(){
     }).join('')+'</div>';
   }catch(e){toast('Failed to load app usage','error')}
 }
-/* Jump to the Activity view filtered to one app (optionally one device).
-   Sets the process filter, optionally the device scope, switches panel, reloads. */
+/* Toggle the Activity view's app filter.
+   Clicking an app that's ALREADY selected clears the filter — the same button
+   both selects and deselects, so you never get stuck in a filtered view. */
 function filterByApp(appName,machine){
+  const already=($('fp').value||'').toLowerCase()===(appName||'').toLowerCase();
+  if(already){
+    $('fp').value='';
+    switchPanel('dashboard');
+    setAct();load(1);
+    toast('Cleared app filter — showing all activity','info',1800);
+    return;
+  }
   $('fp').value=appName||'';
   if(machine){scope.machine=machine;$('fm').value=machine}
   switchPanel('dashboard');
