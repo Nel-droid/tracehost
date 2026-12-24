@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,22 +8,28 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
 :root{
-  /* "Precision instrument" palette — warmer deep dark, visible surface layers,
-     signature violet accent that's shifted off generic indigo so it reads as
-     identity rather than Tailwind-default. Values picked so each surface step
-     reads as a real lift, not a 1-bit noise. */
-  --bg:#0a0d16;--bg2:#070912;--side:#0d1120;--surf:#161a2b;--sf2:#1d2238;--sf3:#262c47;
-  --glass:#161a2b;--gb:#2b3250;
-  --ink:#f6f7fb;--muted:#a3abc0;--faint:#6d7490;--dim:#454c68;
-  --ln:#242a42;--ln2:#333958;--ln3:#4a5172;
-  /* Signature accent: a custom violet-indigo (warmer than #6366f1, less flashy
-     than pure violet). Reserved for live elements, active nav, key actions.
-     Keep it rare so it stays meaningful. */
-  --ac:#7c5cff;--ac2:#9b84ff;--ac3:#b5a3ff;--acW:rgba(124,92,255,.12);
-  --cy:#5eead4;--vio:#b794ff;--rose:#fb7185;--amb:#fbbf24;
-  --ok:#34d399;--okW:rgba(52,211,153,.12);
+  /* OPTION G — final spec. Surfaces + layers:
+     --bg Background / --surf Surface / --sf2 Surface-raised.
+     Primary accent cyan reserved for active states, primary actions, Live indicator.
+     Violet is SECONDARY and appears only inside gradients (logo, active-nav, avatar),
+     never as a standalone UI color. Status colors stay strictly semantic — red is
+     reserved for risk/offline and is never reused in charts or for anything cosmetic.
+     Text contrast bumped so secondary text carrying security-relevant info stays legible. */
+  --bg:#0b1220;--bg2:#070c18;--side:#0e1626;--surf:#121b2e;--sf2:#182340;--sf3:#1f2d4e;
+  --glass:#121b2e;--gb:#263252;
+  --ink:#e2e8f0;--muted:#94a3b8;--faint:#64748b;--dim:#475569;
+  --ln:#1f2d4e;--ln2:#2d3d64;--ln3:#425280;
+  /* Primary cyan — active states, primary actions, Live indicator. */
+  --ac:#22d3ee;--ac2:#67e8f9;--ac3:#a5f3fc;--acW:rgba(34,211,238,.10);
+  /* Secondary violet — appears only inside gradients, never standalone. */
+  --vio:#818cf8;
+  --ac-grad:linear-gradient(135deg,#22d3ee 0%,#818cf8 100%);
+  --ac-glow:0 0 14px rgba(34,211,238,.45),0 0 28px rgba(129,140,248,.20);
+  --cy:#22d3ee;--rose:#f87171;--amb:#fbbf24;
+  /* Status is SEMANTIC and reserved. Red stays for risk/offline only — never a chart color. */
+  --ok:#4ade80;--okW:rgba(74,222,128,.12);
   --warn:#fbbf24;--warnW:rgba(251,191,36,.12);
-  --err:#fb7185;--errW:rgba(251,113,133,.12);
+  --err:#f87171;--errW:rgba(248,113,113,.12);
   --mark:#fde047;
   /* Mono face for data — the one typographic move that makes this feel like
      a measurement tool. Applied to numbers, hostnames, timestamps, payloads. */
@@ -35,19 +41,22 @@
   color-scheme:dark;
 }
 html[data-theme="light"]{
-  /* Light mode mirrors the same identity: no cheap grey-on-white admin feel,
-     warmer paper tone with careful contrast and the same violet accent. */
-  --bg:#f3f5fa;--bg2:#e9ecf3;--side:#fff;--surf:#fff;--sf2:#f3f5fa;--sf3:#e9ecf3;
-  --glass:rgba(255,255,255,.82);--gb:rgba(0,0,0,.06);
-  --ink:#0d1226;--muted:#515a76;--faint:#78809a;--dim:#a2a9bd;
-  --ln:#dde1eb;--ln2:#c9d0de;--ln3:#aeb6c8;
-  --ac:#6b47ff;--ac2:#7c5cff;--ac3:#4e30d9;--acW:rgba(107,71,255,.08);
-  --cy:#0d9488;--vio:#6b47ff;--rose:#e11d48;--amb:#d97706;
-  --ok:#059669;--okW:#dff6ec;--warn:#d97706;--warnW:#fef3d6;--err:#e11d48;--errW:#fde8e8;
+  /* OPTION B — "Paper + Navy": a real break from the dark-dashboard pile.
+     Warm paper background (the slight cream keeps it from feeling clinical), white
+     cards layered on top, deep navy as the single serious accent. Reads like a
+     well-made engineering notebook. Calm, trustworthy, focused. */
+  --bg:#f7f3eb;--bg2:#efeadf;--side:#ffffff;--surf:#ffffff;--sf2:#faf6ee;--sf3:#f1ebde;
+  --glass:rgba(255,255,255,.88);--gb:rgba(13,31,60,.08);
+  --ink:#141414;--muted:#4a4a52;--faint:#767680;--dim:#b4b0a6;
+  --ln:#e7e0cf;--ln2:#d6cdb8;--ln3:#bdb299;
+  /* Signature deep navy: the only strong accent, used sparingly. */
+  --ac:#0d1f3c;--ac2:#1e3356;--ac3:#2b4874;--acW:rgba(13,31,60,.07);
+  --cy:#0e7490;--vio:#4338ca;--rose:#be123c;--amb:#b45309;
+  --ok:#15803d;--okW:#dcf4e3;--warn:#b45309;--warnW:#fdebc7;--err:#be123c;--errW:#fde2e6;
   --mark:#ffe08a;
-  --sh:0 1px 3px rgba(13,18,38,.06),0 8px 28px rgba(13,18,38,.07);
-  --ss:0 1px 2px rgba(13,18,38,.04);
-  --grid:rgba(13,18,38,.05);
+  --sh:0 1px 2px rgba(20,20,20,.04),0 6px 20px rgba(20,20,20,.06);
+  --ss:0 1px 2px rgba(20,20,20,.03);
+  --grid:rgba(20,20,20,.05);
   color-scheme:light;
 }
 *{box-sizing:border-box;margin:0;padding:0}html,body{height:100%}
@@ -68,7 +77,8 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 /* === SIDEBAR === */
 .logo{display:flex;align-items:center;gap:11px;padding:16px 14px;position:relative}
 .side.collapsed .logo{flex-direction:column;justify-content:center;gap:8px;padding:14px 0 10px}
-.logo .ic{width:32px;height:32px;border-radius:var(--rs);display:grid;place-items:center;background:var(--ac);box-shadow:none;flex-shrink:0}
+/* Logo mark gets the aurora gradient too — it's a brand moment, so it earns the drama. */
+.logo .ic{width:32px;height:32px;border-radius:var(--rs);display:grid;place-items:center;background:var(--ac-grad);box-shadow:var(--ac-glow);flex-shrink:0}
 .logo .ic svg{width:18px;height:18px;color:#fff}
 .logo .t{font-weight:800;font-size:14px;line-height:1.15;letter-spacing:-.005em}
 .logo .t span{font-weight:500;color:var(--muted);font-size:12.5px;letter-spacing:0}
@@ -90,7 +100,10 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .side.collapsed .ni{justify-content:center;padding:9px}
 .ni:hover{background:var(--surf);color:var(--ink)}
 .ni.on{background:var(--acW);color:var(--ac2);font-weight:600}
-.ni.on::before{content:"";position:absolute;left:-10px;top:6px;bottom:6px;width:3px;border-radius:0 3px 3px 0;background:var(--ac)}
+/* Active nav indicator: the signature aurora gradient bar — the ONE place in the
+   UI where the full magenta→coral→orange sweep from the reference image lives.
+   Rare enough that it reads as "you are here" with real character. */
+.ni.on::before{content:"";position:absolute;left:-10px;top:6px;bottom:6px;width:3px;border-radius:0 3px 3px 0;background:var(--ac-grad);box-shadow:var(--ac-glow)}
 .side.collapsed .ni.on::before{left:0}
 .ni svg{width:15px;height:15px;flex-shrink:0;opacity:.7}.ni.on svg{opacity:1}
 .ni .lb{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -116,7 +129,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .user-bar{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--sf2);border:1px solid var(--ln);border-radius:var(--rs);cursor:pointer;transition:.12s;font-family:inherit;width:100%;text-align:left;color:inherit}
 .user-bar:hover{background:var(--sf3,var(--sf2));border-color:var(--ln2)}
 .side.collapsed .user-bar{padding:8px;justify-content:center;gap:0}
-.user-bar .uav{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--vio));display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex-shrink:0}
+.user-bar .uav{width:30px;height:30px;border-radius:50%;background:var(--ac-grad);display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex-shrink:0}
 .user-bar .uinfo{flex:1;min-width:0}
 .user-bar .uname{font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-bar .urole{font-size:9px;color:var(--faint);text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin-top:1px}
@@ -160,8 +173,10 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .top .sub{font-size:11px;color:var(--muted);margin-top:3px;font-weight:500}
 .top .spacer{flex:1}
 .rmeta{font-size:10px;color:var(--dim);font-weight:500;white-space:nowrap}
-.lpill{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:650;color:var(--ok);background:var(--okW);border-radius:20px;padding:4px 11px}
-.lpill .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);animation:pulse 2s infinite}
+/* The "● Live" pill in the top bar — subtle glow around the dot adds life
+   without animating distractingly. Gives the console its "breathing" quality. */
+.lpill{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:650;color:var(--ok);background:var(--okW);border-radius:20px;padding:4px 11px;border:1px solid rgba(52,211,153,.18)}
+.lpill .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.18),0 0 10px rgba(52,211,153,.55);animation:pulse 2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(52,211,153,.45)}70%{box-shadow:0 0 0 7px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
 .tb{width:32px;height:32px;border:1px solid var(--ln);background:var(--surf);border-radius:var(--rs);cursor:pointer;color:var(--muted);display:grid;place-items:center;transition:all .12s}
 .tb:hover{background:var(--sf2);color:var(--ink);border-color:var(--ln2)}.tb.on{background:var(--acW);border-color:var(--ac);color:var(--ac2)}
