@@ -874,6 +874,8 @@ def init_db():
         )
     """)
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_device_alias_org_machine ON device_aliases(org_id, machine)")
+    # Fleet tagging — simple free-text group label (e.g. "Finance", "Floor-1").
+    _add_column_if_missing(conn, "device_aliases", "group_label", "TEXT DEFAULT ''")
     # --- Webhooks (outbound alert delivery to external systems) ---
     conn.execute("""
         CREATE TABLE IF NOT EXISTS webhooks (
@@ -2101,42 +2103,62 @@ def _apply_retention_all_orgs():
 @app.route("/api/device-aliases")
 @login_required
 def list_device_aliases():
-    """Return {machine: display_name} for every renamed device in the current org."""
+    """Return {machine: {display_name, group}} for every renamed/grouped device."""
     conn = get_db()
     rows = conn.execute(
-        "SELECT machine, display_name FROM device_aliases WHERE org_id=?",
+        "SELECT machine, display_name, group_label FROM device_aliases WHERE org_id=?",
         (current_org_id(),)).fetchall()
     conn.close()
-    return jsonify({r["machine"]: r["display_name"] for r in rows})
+    # Compact shape for back-compat: still return a plain {machine: display_name} map,
+    # but include the richer per-device data under a sibling key.
+    aliases = {r["machine"]: r["display_name"] for r in rows}
+    details = {r["machine"]: {"display_name": r["display_name"], "group": r["group_label"] or ""} for r in rows}
+    resp = dict(aliases)
+    resp["__details__"] = details
+    return jsonify(resp)
 
 
 @app.route("/api/device-aliases", methods=["PUT"])
 @require_role("admin")
 def set_device_alias():
-    """Set or clear a device's display name. Empty display_name removes the alias."""
+    """Set or clear a device's display name and/or its fleet group."""
     data = request.get_json(silent=True) or {}
-    machine = data.get("machine", "").strip()
-    display_name = data.get("display_name", "").strip()
+    machine = (data.get("machine") or "").strip()
+    display_name = (data.get("display_name") or "").strip() if "display_name" in data else None
+    group_label = (data.get("group") or "").strip() if "group" in data else None
     if not machine:
         return jsonify({"error": "machine is required"}), 400
-    if len(display_name) > 60:
+    if display_name is not None and len(display_name) > 60:
         return jsonify({"error": "display name must be 60 characters or fewer"}), 400
+    if group_label is not None and len(group_label) > 40:
+        return jsonify({"error": "group label must be 40 characters or fewer"}), 400
     conn = get_db()
-    if not display_name:
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
+    row = conn.execute(
+        "SELECT display_name, group_label FROM device_aliases WHERE org_id=? AND machine=?",
+        (current_org_id(), machine)).fetchone()
+    new_name = display_name if display_name is not None else (row["display_name"] if row else "")
+    new_grp = group_label if group_label is not None else (row["group_label"] if row else "")
+    # If both ended up empty, delete the row entirely (no state to persist).
+    if not new_name and not new_grp:
         conn.execute("DELETE FROM device_aliases WHERE org_id=? AND machine=?", (current_org_id(), machine))
         conn.commit()
         conn.close()
-        _audit("device_alias_clear", f"Cleared display name for device '{machine}'")
-        return jsonify({"machine": machine, "display_name": None})
-    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
+        _audit("device_alias_clear", f"Cleared alias and group for device '{machine}'")
+        return jsonify({"machine": machine, "display_name": None, "group": ""})
     conn.execute(
-        "INSERT INTO device_aliases (org_id,machine,display_name,updated_at) VALUES (?,?,?,?) "
-        "ON CONFLICT(org_id,machine) DO UPDATE SET display_name=excluded.display_name, updated_at=excluded.updated_at",
-        (current_org_id(), machine, display_name, now))
+        "INSERT INTO device_aliases (org_id,machine,display_name,group_label,updated_at) VALUES (?,?,?,?,?) "
+        "ON CONFLICT(org_id,machine) DO UPDATE SET display_name=excluded.display_name, group_label=excluded.group_label, updated_at=excluded.updated_at",
+        (current_org_id(), machine, new_name, new_grp, now))
     conn.commit()
     conn.close()
-    _audit("device_alias_set", f"Renamed device '{machine}' to '{display_name}'")
-    return jsonify({"machine": machine, "display_name": display_name})
+    changes = []
+    if display_name is not None:
+        changes.append(f"name='{new_name}'")
+    if group_label is not None:
+        changes.append(f"group='{new_grp}'")
+    _audit("device_alias_set", f"Updated device '{machine}' ({', '.join(changes)})")
+    return jsonify({"machine": machine, "display_name": new_name, "group": new_grp})
 
 
 # ---------------------------------------------------------------------------
