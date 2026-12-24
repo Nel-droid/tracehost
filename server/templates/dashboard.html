@@ -1300,9 +1300,13 @@ function drawAppsDonut(topApps){
     </${tag}>`;
   }).join('');
 
-  wrap.innerHTML=`<div style="display:flex;flex-direction:column;gap:2px">${rows}</div>
+  // When a filter is active, show an unmistakable Clear-filter banner at the top.
+  const filterActive=activeFilter!=='';
+  const banner=filterActive?`<button onclick="filterByApp($('fp').value,scope.machine)" style="display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;margin-bottom:12px;border:1px solid var(--ac);background:var(--acW);border-radius:8px;cursor:pointer;color:var(--ac);font-family:inherit;font-size:12px;font-weight:600"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:14px;height:14px"><path d="M18 6L6 18M6 6l12 12"/></svg><span>Filtered to <b style="font-family:var(--mono)">${esc($('fp').value)}</b> \u2014 click to show all apps</span></button>`:'';
+
+  wrap.innerHTML=`${banner}<div style="display:flex;flex-direction:column;gap:2px">${rows}</div>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--ln);display:flex;justify-content:space-between;font-size:11px;color:var(--faint);font-family:var(--mono)">
-      <span>${segs.length} app${segs.length===1?'':'s'}</span>
+      <span>${segs.length} app${segs.length===1?'':'s'}${filterActive?' (filtered)':''}</span>
       <span>${total.toLocaleString()} events total</span>
     </div>`;
 }
