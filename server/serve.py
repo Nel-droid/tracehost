@@ -15,13 +15,18 @@ Configuration is via environment variables (see .env.example), notably:
 """
 import os
 
-from server import app, init_db, _apply_retention_all_orgs, _scan_existing, HOST, PORT
+import threading as _threading
+
+from server import app, init_db, _apply_retention_all_orgs, _scan_existing, _weekly_report_loop, HOST, PORT
 
 
 def main():
     init_db()
     _apply_retention_all_orgs()
     _scan_existing()
+    # Start the weekly-report scheduler in the background. It wakes once an
+    # hour, so starting it as a plain daemon thread is enough (no cron needed).
+    _threading.Thread(target=_weekly_report_loop, daemon=True, name="weekly-report").start()
 
     try:
         from waitress import serve

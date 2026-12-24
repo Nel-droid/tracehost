@@ -951,6 +951,11 @@ install-admin.bat <span id="agent-cmd-user" style="color:var(--ac2)">&lt;usernam
 <button onclick="testTelegram()" style="padding:9px 16px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Send Test</button>
 </div>
 <div id="tg-result" style="margin-top:12px;font-size:11px;color:var(--muted)"></div>
+<div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--ln)">
+<label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:12px;color:var(--ink);font-weight:600"><input type="checkbox" id="wr-enable"><span>Send a weekly summary every Monday</span></label>
+<p style="font-size:11px;color:var(--muted);margin:6px 0 10px;padding-left:24px;line-height:1.5">A 7-day digest (activity, top apps, top devices, alert counts) sent to the same chat. Requires the bot above to be configured.</p>
+<div style="padding-left:24px"><button onclick="sendWeeklyNow()" style="padding:7px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:11px;font-weight:600;cursor:pointer;font-family:inherit">Send a sample now</button><span id="wr-result" style="font-size:11px;color:var(--muted);margin-left:10px"></span></div>
+</div>
 </div>
 <div class="card" style="padding:20px 22px;max-width:520px;margin-top:16px">
 <div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px">Approved Contacts</div>
@@ -2003,6 +2008,7 @@ async function loadOrgSettings(){
     if($('tg-token'))$('tg-token').value=d.tg_bot_token||'';
     if($('tg-chat'))$('tg-chat').value=d.tg_chat_id||'';
     if($('tg-sev'))$('tg-sev').value=d.tg_min_severity||'critical';
+    if($('wr-enable'))$('wr-enable').checked=!!d.weekly_report;
     loadApprovedContacts();
   }catch(e){toast('Failed to load org settings','error')}
 }
@@ -2044,13 +2050,23 @@ async function saveTelegram(){
   const tg_bot_token=$('tg-token').value.trim();
   const tg_chat_id=$('tg-chat').value.trim();
   const tg_min_severity=$('tg-sev').value;
+  const weekly_report=$('wr-enable')?$('wr-enable').checked:false;
   try{
-    const r=await fetch('/api/org',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({tg_bot_token,tg_chat_id,tg_min_severity})});
+    const r=await fetch('/api/org',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({tg_bot_token,tg_chat_id,tg_min_severity,weekly_report})});
     const d=await r.json();
     if(!r.ok){toast(d.error||'Failed to save','error');return}
     toast('Telegram settings saved','success');
     $('tg-result').textContent='Saved. Now click Send Test to verify the bot can reach you.';
   }catch(e){toast('Save failed','error')}
+}
+async function sendWeeklyNow(){
+  $('wr-result').textContent='Sending\u2026';
+  try{
+    const r=await fetch('/api/report/send-now',{method:'POST'});
+    const d=await r.json();
+    if(d.ok){$('wr-result').textContent='\u2705 Sent. Check your Telegram.';$('wr-result').style.color='var(--ok)';toast('Weekly report sent','success')}
+    else{$('wr-result').textContent='\u274c '+(d.error||'Failed');$('wr-result').style.color='var(--err)';toast('Send failed','error')}
+  }catch(e){$('wr-result').textContent='\u274c Network error';$('wr-result').style.color='var(--err)'}
 }
 async function testTelegram(){
   $('tg-result').textContent='Sending test message\u2026';

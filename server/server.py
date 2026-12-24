@@ -705,6 +705,8 @@ def init_db():
     _add_column_if_missing(conn, "orgs", "tg_bot_token", "TEXT DEFAULT ''")
     _add_column_if_missing(conn, "orgs", "tg_chat_id", "TEXT DEFAULT ''")
     _add_column_if_missing(conn, "orgs", "tg_min_severity", "TEXT DEFAULT 'critical'")
+    _add_column_if_missing(conn, "orgs", "weekly_report", "INTEGER DEFAULT 0")
+    _add_column_if_missing(conn, "orgs", "weekly_report_last_sent", "TEXT DEFAULT ''")
     if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
         conn.execute(
             "INSERT INTO orgs (id,name,slug,active,created_at) VALUES (1,'Default Org','default',1,?)",
@@ -1974,6 +1976,8 @@ def update_org_settings():
         if sev not in ("critical", "high", "medium"):
             return jsonify({"error": "tg_min_severity must be critical / high / medium"}), 400
         sets.append("tg_min_severity=?"); vals.append(sev)
+    if "weekly_report" in data:
+        sets.append("weekly_report=?"); vals.append(1 if data["weekly_report"] else 0)
     if not sets:
         return jsonify({"error": "nothing to update"}), 400
     vals.append(current_org_id())
@@ -2061,6 +2065,120 @@ def delete_approved_contact(cid):
     _invalidate_approved_cache()
     _audit("approved_contact_delete", f"Removed approved contact '{row['value']}'")
     return jsonify({"ok": True})
+
+
+# ---------------------------------------------------------------------------
+# Weekly report — summarises the last 7 days and sends via the Telegram bot.
+# Runs in a background thread; also exposed as /api/report/send-now for testing.
+# ---------------------------------------------------------------------------
+def _build_weekly_report(org_id):
+    """Return a Telegram-HTML string summarising the last 7 days for an org."""
+    conn = get_db()
+    since = (datetime.datetime.utcnow() - datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%S")
+    totals = conn.execute(
+        "SELECT COUNT(*) c, SUM(CASE WHEN type='keys' THEN 1 ELSE 0 END) k, "
+        "SUM(CASE WHEN type='clipboard' THEN 1 ELSE 0 END) cl "
+        "FROM records WHERE org_id=? AND ts_end>=?",
+        (org_id, since)).fetchone()
+    devices = conn.execute(
+        "SELECT machine, COUNT(*) n FROM records WHERE org_id=? AND ts_end>=? AND machine!='' "
+        "GROUP BY machine ORDER BY n DESC LIMIT 5",
+        (org_id, since)).fetchall()
+    apps = conn.execute(
+        "SELECT process, COUNT(*) n FROM records WHERE org_id=? AND ts_end>=? AND process!='' "
+        "GROUP BY process ORDER BY n DESC LIMIT 5",
+        (org_id, since)).fetchall()
+    alerts = conn.execute(
+        "SELECT severity, COUNT(*) n FROM alerts WHERE org_id=? AND created_at>=? "
+        "GROUP BY severity",
+        (org_id, since[:19].replace("T"," "))).fetchall()
+    conn.close()
+
+    def esc(s):
+        return (s or "").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+    sev_map = {r["severity"]: r["n"] for r in alerts}
+    crit = sev_map.get("critical", 0)
+    high = sev_map.get("high", 0)
+    med = sev_map.get("medium", 0)
+    week_end = datetime.date.today().isoformat()
+    week_start = (datetime.date.today() - datetime.timedelta(days=7)).isoformat()
+
+    lines = [
+        f"📊 <b>Weekly tracehost report</b>",
+        f"<i>{week_start} → {week_end}</i>",
+        "",
+        f"<b>Activity:</b> {(totals['c'] or 0):,} records "
+        f"({(totals['k'] or 0):,} keys · {(totals['cl'] or 0):,} clipboard)",
+        f"<b>Alerts:</b> {crit} critical · {high} high · {med} medium",
+        "",
+    ]
+    if devices:
+        lines.append("<b>Top devices by activity:</b>")
+        for r in devices:
+            lines.append(f"  • <code>{esc(r['machine'])}</code> — {r['n']:,}")
+        lines.append("")
+    if apps:
+        lines.append("<b>Top applications:</b>")
+        for r in apps:
+            lines.append(f"  • <code>{esc(r['process'])}</code> — {r['n']:,}")
+    return "\n".join(lines)
+
+
+def _send_weekly_report(org_id):
+    """Build + send one weekly report for an org. Marks last_sent so the
+    scheduler doesn't double-send. Returns (ok, error)."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT tg_bot_token, tg_chat_id FROM orgs WHERE id=?", (org_id,)).fetchone()
+    conn.close()
+    if not row or not row["tg_bot_token"] or not row["tg_chat_id"]:
+        return False, "Telegram bot not configured"
+    report = _build_weekly_report(org_id)
+    ok, err = _send_telegram_message(row["tg_bot_token"], row["tg_chat_id"], report)
+    if ok:
+        conn = get_db()
+        conn.execute("UPDATE orgs SET weekly_report_last_sent=? WHERE id=?",
+                     (datetime.date.today().isoformat(), org_id))
+        conn.commit()
+        conn.close()
+    return ok, err
+
+
+def _weekly_report_loop():
+    """Background thread: once an hour, check each org and send the weekly
+    report if it's Monday UTC and we haven't already sent today."""
+    import time as _t
+    while True:
+        try:
+            now = datetime.datetime.utcnow()
+            if now.weekday() == 0:  # Monday
+                conn = get_db()
+                rows = conn.execute(
+                    "SELECT id, weekly_report_last_sent FROM orgs WHERE weekly_report=1"
+                ).fetchall()
+                conn.close()
+                today = datetime.date.today().isoformat()
+                for r in rows:
+                    if r["weekly_report_last_sent"] == today:
+                        continue
+                    try:
+                        _send_weekly_report(r["id"])
+                    except Exception as e:
+                        print(f"[WeeklyReport] org {r['id']} failed: {e}")
+        except Exception as e:
+            print(f"[WeeklyReport] loop error: {e}")
+        _t.sleep(3600)  # one hour
+
+
+@app.route("/api/report/send-now", methods=["POST"])
+@require_role("admin")
+def report_send_now():
+    """Admin-triggered: build and send the weekly report immediately."""
+    ok, err = _send_weekly_report(current_org_id())
+    _audit("weekly_report_manual", "OK" if ok else f"FAIL: {err}")
+    if ok:
+        return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": err}), 502
 
 
 @app.route("/api/telegram/test", methods=["POST"])
