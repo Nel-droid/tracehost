@@ -149,16 +149,44 @@ def _extract_telegram_contact(window_title):
     # Remove "Telegram" from title
     return w.replace("Telegram", "").strip()
 
-def _is_approved_contact(window_title):
-    """Check if the Telegram chat is with an approved contact."""
+_APPROVED_CACHE = {"ts": 0, "by_org": {}}
+
+
+def _approved_for_org(org_id):
+    """Return approved-contact strings for one org. Cached 30 seconds so we don't
+    hit SQLite on every record ingest. Changes made via the API bust the cache."""
+    import time as _t
+    now = _t.time()
+    if now - _APPROVED_CACHE["ts"] > 30:
+        _APPROVED_CACHE["by_org"] = {}
+        _APPROVED_CACHE["ts"] = now
+    if org_id not in _APPROVED_CACHE["by_org"]:
+        try:
+            conn = get_db()
+            rows = conn.execute("SELECT value FROM approved_contacts WHERE org_id=?", (org_id,)).fetchall()
+            conn.close()
+            _APPROVED_CACHE["by_org"][org_id] = [r["value"] for r in rows]
+        except Exception:
+            _APPROVED_CACHE["by_org"][org_id] = []
+    # Also honour the legacy hardcoded list as a fallback (will migrate out).
+    return _APPROVED_CACHE["by_org"][org_id] + APPROVED_CONTACTS
+
+
+def _is_approved_contact(window_title, org_id=1):
+    """Check if the Telegram chat is with an approved contact for this org."""
     contact = _extract_telegram_contact(window_title)
     if not contact:
         return False
     contact_lower = contact.lower()
-    for approved in APPROVED_CONTACTS:
-        if approved.lower() in contact_lower:
+    for approved in _approved_for_org(org_id):
+        if approved and approved.lower() in contact_lower:
             return True
     return False
+
+
+def _invalidate_approved_cache():
+    _APPROVED_CACHE["ts"] = 0
+    _APPROVED_CACHE["by_org"] = {}
 
 # Patterns that look like credentials being shared
 _CRED_SHARE_PATTERNS = [
@@ -772,6 +800,21 @@ def init_db():
     """)
     _add_column_if_missing(conn, "audit_log", "org_id", "INTEGER NOT NULL DEFAULT 1")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_org ON audit_log(org_id)")
+    # --- Approved credential-sharing contacts ---
+    # Credentials shared with these contacts (Telegram handle fragments or email
+    # domains) don't raise a critical alert. Admin maintains this list in the
+    # Settings UI. Replaces the old hardcoded APPROVED_CONTACTS Python list.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS approved_contacts (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            org_id    INTEGER NOT NULL DEFAULT 1,
+            value     TEXT NOT NULL,
+            note      TEXT DEFAULT '',
+            added_by  TEXT DEFAULT '',
+            added_at  TEXT
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_approved_org ON approved_contacts(org_id)")
     # --- Screenshots ---
     # Agent uploads a JPEG when the server flagged the previous /ingest response
     # with capture_screenshot=True (a critical alert just fired). We keep the
@@ -1969,6 +2012,53 @@ def apply_retention_now():
     result = _apply_retention(current_org_id(), row["retention_days"])
     _audit("retention_purge", f"Manually purged {result['records']} records, {result['alerts']} alerts (retention: {row['retention_days']}d)")
     return jsonify(result)
+
+
+@app.route("/api/approved-contacts")
+@login_required
+def list_approved_contacts():
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT id, value, note, added_by, added_at FROM approved_contacts WHERE org_id=? ORDER BY id DESC",
+        (current_org_id(),)).fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/approved-contacts", methods=["POST"])
+@require_role("admin")
+def add_approved_contact():
+    data = request.get_json(silent=True) or {}
+    value = (data.get("value") or "").strip()
+    note = (data.get("note") or "").strip()[:200]
+    if not value or len(value) > 120:
+        return jsonify({"error": "value must be 1-120 chars"}), 400
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO approved_contacts (org_id, value, note, added_by, added_at) VALUES (?,?,?,?,?)",
+        (current_org_id(), value, note, session.get("user") or "", datetime.datetime.utcnow().isoformat(timespec="seconds")))
+    conn.commit()
+    conn.close()
+    _invalidate_approved_cache()
+    _audit("approved_contact_add", f"Added approved contact '{value}'")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/approved-contacts/<int:cid>", methods=["DELETE"])
+@require_role("admin")
+def delete_approved_contact(cid):
+    conn = get_db()
+    row = conn.execute("SELECT value FROM approved_contacts WHERE id=? AND org_id=?",
+                       (cid, current_org_id())).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "not found"}), 404
+    conn.execute("DELETE FROM approved_contacts WHERE id=? AND org_id=?", (cid, current_org_id()))
+    conn.commit()
+    conn.close()
+    _invalidate_approved_cache()
+    _audit("approved_contact_delete", f"Removed approved contact '{row['value']}'")
+    return jsonify({"ok": True})
 
 
 @app.route("/api/telegram/test", methods=["POST"])
