@@ -924,6 +924,28 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </div>
 <div id="retention-result" style="margin-top:12px;font-size:11px;color:var(--muted)"></div>
 </div>
+<div class="card" style="padding:20px 22px;max-width:520px;margin-top:16px">
+<div style="font-size:9.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-bottom:6px">Telegram Alerts</div>
+<p style="font-size:11.5px;color:var(--muted);margin-bottom:14px;line-height:1.5">Send critical alerts to a Telegram chat so you don't have to watch this page.
+<br>1. On Telegram, message <b style="color:var(--ink)">@BotFather</b>, run <code style="color:var(--ink)">/newbot</code>, copy the token it gives you.
+<br>2. Message your new bot from your own account, then open <code style="color:var(--ink)">https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code> in a browser to find your <b style="color:var(--ink)">chat id</b>.
+<br>3. Paste both below and click Save, then Send Test.</p>
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Bot Token</label>
+<input type="text" id="tg-token" placeholder="1234567890:AAEhB-..." style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:var(--mono);margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Chat ID</label>
+<input type="text" id="tg-chat" placeholder="123456789 (your own id, or a group id like -100…)" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:var(--mono);margin-bottom:10px;box-sizing:border-box">
+<label style="display:block;font-size:9px;font-weight:700;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px">Minimum Severity</label>
+<select id="tg-sev" style="width:100%;padding:9px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--ink);font-size:12px;font-family:inherit;margin-bottom:14px;box-sizing:border-box">
+<option value="critical">Critical only (recommended)</option>
+<option value="high">High and above</option>
+<option value="medium">Medium and above (chatty)</option>
+</select>
+<div style="display:flex;gap:8px">
+<button onclick="saveTelegram()" style="padding:9px 16px;border:0;border-radius:8px;background:var(--ac);color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Save</button>
+<button onclick="testTelegram()" style="padding:9px 16px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;font-family:inherit">Send Test</button>
+</div>
+<div id="tg-result" style="margin-top:12px;font-size:11px;color:var(--muted)"></div>
+</div>
 </div>
 <!-- INTEGRATIONS PANEL -->
 <div id="integrations-panel" class="hidden">
@@ -1926,7 +1948,41 @@ async function loadOrgSettings(){
     $('org-name').value=d.name||'';
     $('org-slug').value=d.slug||'';
     $('org-retention').value=d.retention_days||0;
+    if($('tg-token'))$('tg-token').value=d.tg_bot_token||'';
+    if($('tg-chat'))$('tg-chat').value=d.tg_chat_id||'';
+    if($('tg-sev'))$('tg-sev').value=d.tg_min_severity||'critical';
   }catch(e){toast('Failed to load org settings','error')}
+}
+async function saveTelegram(){
+  const tg_bot_token=$('tg-token').value.trim();
+  const tg_chat_id=$('tg-chat').value.trim();
+  const tg_min_severity=$('tg-sev').value;
+  try{
+    const r=await fetch('/api/org',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({tg_bot_token,tg_chat_id,tg_min_severity})});
+    const d=await r.json();
+    if(!r.ok){toast(d.error||'Failed to save','error');return}
+    toast('Telegram settings saved','success');
+    $('tg-result').textContent='Saved. Now click Send Test to verify the bot can reach you.';
+  }catch(e){toast('Save failed','error')}
+}
+async function testTelegram(){
+  $('tg-result').textContent='Sending test message\u2026';
+  try{
+    const r=await fetch('/api/telegram/test',{method:'POST'});
+    const d=await r.json();
+    if(d.ok){
+      $('tg-result').textContent='\u2705 Test message sent. Check your Telegram.';
+      $('tg-result').style.color='var(--ok)';
+      toast('Test message sent','success');
+    } else {
+      $('tg-result').textContent='\u274c '+(d.error||'Failed');
+      $('tg-result').style.color='var(--err)';
+      toast('Test failed','error');
+    }
+  }catch(e){
+    $('tg-result').textContent='\u274c Network error';
+    $('tg-result').style.color='var(--err)';
+  }
 }
 async function saveOrgName(){
   const name=$('org-name').value.trim();

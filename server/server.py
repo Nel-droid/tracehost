@@ -441,6 +441,78 @@ def _process_alerts(record, record_id, org_id, fire_webhooks=True):
             _fire_webhooks(org_id, enriched)
         except Exception:
             pass
+        try:
+            _send_telegram_alerts(org_id, alerts, record)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Telegram alert bot — pings the admin on Telegram when a configured-or-above
+# severity alert fires, so they don't have to watch the dashboard.
+# ---------------------------------------------------------------------------
+_SEVERITY_ORDER = {"medium": 1, "high": 2, "critical": 3}
+
+
+def _send_telegram_message(token, chat_id, text):
+    """POST a message to the Telegram Bot API. Returns (ok, error_message)."""
+    if not token or not chat_id:
+        return False, "token or chat_id not configured"
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = json.dumps({
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }).encode("utf-8")
+    req = urllib.request.Request(url, data=payload,
+                                 headers={"Content-Type": "application/json"},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            if resp.status >= 400:
+                return False, f"HTTP {resp.status}"
+            return True, ""
+    except urllib.error.HTTPError as e:
+        try:
+            body = e.read().decode("utf-8", errors="ignore")
+        except Exception:
+            body = ""
+        return False, f"HTTP {e.code}: {body[:200]}"
+    except Exception as e:
+        return False, f"{type(e).__name__}: {e}"
+
+
+def _send_telegram_alerts(org_id, alerts, record):
+    """Called after new alerts are stored. For each alert at or above the org's
+    configured minimum severity, send one HTML-formatted message to the org's
+    Telegram chat. Keeps text short — full detail is still on the dashboard."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT tg_bot_token, tg_chat_id, tg_min_severity FROM orgs WHERE id=?",
+        (org_id,)).fetchone()
+    conn.close()
+    if not row or not row["tg_bot_token"] or not row["tg_chat_id"]:
+        return
+    min_rank = _SEVERITY_ORDER.get(row["tg_min_severity"] or "critical", 3)
+    device = record.get("machine") or "unknown"
+    user = record.get("user") or ""
+    for a in alerts:
+        rank = _SEVERITY_ORDER.get(a.get("severity", ""), 0)
+        if rank < min_rank:
+            continue
+        sev = (a.get("severity") or "").upper()
+        emoji = {"CRITICAL": "🚨", "HIGH": "⚠️", "MEDIUM": "ℹ️"}.get(sev, "•")
+        # Escape HTML special chars in user-supplied text so the bot API accepts it.
+        def esc(s):
+            return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        text = (f"{emoji} <b>[{sev}] {esc(a.get('title',''))}</b>\n"
+                f"<b>Device:</b> {esc(device)}  (<i>{esc(user)}</i>)\n\n"
+                f"<pre>{esc(a.get('detail',''))[:1500]}</pre>")
+        _send_telegram_message(row["tg_bot_token"], row["tg_chat_id"], text)
+
+
+# (Telegram test endpoint is registered later, after `app` is defined.)
 
 
 # ---------------------------------------------------------------------------
@@ -593,6 +665,9 @@ def init_db():
         )
     """)
     _add_column_if_missing(conn, "orgs", "retention_days", "INTEGER DEFAULT 0")
+    _add_column_if_missing(conn, "orgs", "tg_bot_token", "TEXT DEFAULT ''")
+    _add_column_if_missing(conn, "orgs", "tg_chat_id", "TEXT DEFAULT ''")
+    _add_column_if_missing(conn, "orgs", "tg_min_severity", "TEXT DEFAULT 'critical'")
     if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
         conn.execute(
             "INSERT INTO orgs (id,name,slug,active,created_at) VALUES (1,'Default Org','default',1,?)",
@@ -1734,6 +1809,19 @@ def update_org_settings():
         if rd < 0 or rd > 3650:
             return jsonify({"error": "retention_days must be between 0 (keep forever) and 3650"}), 400
         sets.append("retention_days=?"); vals.append(rd)
+    # Telegram alert bot
+    if "tg_bot_token" in data:
+        tok = (data["tg_bot_token"] or "").strip()
+        if tok and not re.match(r'^\d+:[A-Za-z0-9_-]{30,}$', tok):
+            return jsonify({"error": "tg_bot_token should look like '1234:ABCdef…'"}), 400
+        sets.append("tg_bot_token=?"); vals.append(tok)
+    if "tg_chat_id" in data:
+        sets.append("tg_chat_id=?"); vals.append((data["tg_chat_id"] or "").strip())
+    if "tg_min_severity" in data:
+        sev = (data["tg_min_severity"] or "critical").strip().lower()
+        if sev not in ("critical", "high", "medium"):
+            return jsonify({"error": "tg_min_severity must be critical / high / medium"}), 400
+        sets.append("tg_min_severity=?"); vals.append(sev)
     if not sets:
         return jsonify({"error": "nothing to update"}), 400
     vals.append(current_org_id())
@@ -1774,6 +1862,26 @@ def apply_retention_now():
     result = _apply_retention(current_org_id(), row["retention_days"])
     _audit("retention_purge", f"Manually purged {result['records']} records, {result['alerts']} alerts (retention: {row['retention_days']}d)")
     return jsonify(result)
+
+
+@app.route("/api/telegram/test", methods=["POST"])
+@require_role("admin")
+def telegram_test():
+    """Send a test message to verify the bot token + chat id work."""
+    conn = get_db()
+    row = conn.execute(
+        "SELECT tg_bot_token, tg_chat_id FROM orgs WHERE id=?",
+        (current_org_id(),)).fetchone()
+    conn.close()
+    if not row or not row["tg_bot_token"] or not row["tg_chat_id"]:
+        return jsonify({"ok": False, "error": "Set bot token and chat id first."}), 400
+    ok, err = _send_telegram_message(
+        row["tg_bot_token"], row["tg_chat_id"],
+        "\u2705 <b>tracehost test alert</b>\nIf you see this in your Telegram, the bot is wired up correctly.")
+    _audit("telegram_test", "OK" if ok else f"FAIL: {err}")
+    if ok:
+        return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": err}), 502
 
 
 def _apply_retention_all_orgs():
