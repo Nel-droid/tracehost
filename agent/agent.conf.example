@@ -13,3 +13,9 @@ TOKEN=change-me-shared-lab-token
 # reports in (it never overwrites an alias you set later from the dashboard).
 # Leave blank to keep the raw hostname.
 NAME=
+
+# TLS verification. Leave as 'true' if the server has a CA-signed cert.
+# Set to 'false' only when the server uses its own self-signed cert
+# (e.g. you ran gen-cert.py on the server). Both halves of the loop use
+# this value — never commit a 'false' agent.conf to a public repo.
+VERIFY=true

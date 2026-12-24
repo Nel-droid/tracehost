@@ -83,6 +83,19 @@ _conf = _load_conf(_args.config or _default_conf)
 SERVER_URL      = _args.server or _conf.get("SERVER") or os.environ.get("KL_SERVER_URL", "http://127.0.0.1:8000")
 INGEST_TOKEN    = _args.token  or _conf.get("TOKEN")  or os.environ.get("KL_TOKEN", "change-me-shared-lab-token")
 DEVICE_NAME     = _args.name   or _conf.get("NAME")   or os.environ.get("KL_DEVICE_NAME", "")
+# TLS verification: when the server uses a self-signed cert on a LAN, set
+# VERIFY=false in agent.conf. For a CA-signed cert leave the default (true).
+_verify_raw     = (_conf.get("VERIFY") or os.environ.get("KL_VERIFY", "true")).strip().lower()
+VERIFY_TLS      = _verify_raw not in ("false", "0", "no", "off")
+if not VERIFY_TLS:
+    # Silence per-request InsecureRequestWarning spam when we intentionally
+    # skip verification on a self-signed LAN cert.
+    try:
+        from urllib3.exceptions import InsecureRequestWarning
+        import urllib3
+        urllib3.disable_warnings(InsecureRequestWarning)
+    except Exception:
+        pass
 UPLOAD_INTERVAL = int(os.environ.get("KL_UPLOAD_INTERVAL", "15"))   # seconds
 FLUSH_IDLE      = float(os.environ.get("KL_FLUSH_IDLE", "3.0"))     # flush a line after N s idle
 CLIPBOARD_POLL  = float(os.environ.get("KL_CLIPBOARD_POLL", "2.0")) # check clipboard every N s
@@ -169,6 +182,7 @@ def _capture_and_upload_screenshot(session, link_ids):
             params=params,
             data=data,
             timeout=12,
+            verify=VERIFY_TLS,
         )
         print(f"[LabMonitor] screenshot upload: {resp.status_code} ({len(data)} B)")
     except Exception as e:
@@ -361,6 +375,7 @@ def uploader_loop(stop_event):
                             headers={"X-Token": INGEST_TOKEN},
                             json=payload,
                             timeout=10,
+                            verify=VERIFY_TLS,
                         )
                         print(f"[LabMonitor] upload response: {resp.status_code} {resp.text[:200]}")
                         if resp.status_code == 200:

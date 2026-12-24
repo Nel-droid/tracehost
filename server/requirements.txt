@@ -2,3 +2,4 @@ flask>=3.0
 waitress>=3.0
 openpyxl>=3.1
 ldap3>=2.9
+cryptography>=42.0
