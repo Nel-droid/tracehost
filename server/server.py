@@ -23,6 +23,7 @@ Run:  python server.py        (listens on 0.0.0.0:8000)
 """
 
 import os
+import socket
 import sys
 import csv
 import json
@@ -1798,6 +1799,34 @@ def api_2fa_disable():
 
 
 @app.route("/api/session")
+def _best_agent_url():
+    """Pick the server URL a remote agent should use.
+    Prefer KL_PUBLIC_URL if set, else the request's Host header when it isn't a
+    loopback address, else the primary non-loopback IPv4 the server can detect."""
+    public = os.environ.get("KL_PUBLIC_URL", "").strip().rstrip("/")
+    if public:
+        return public
+    host = request.host or ""
+    hostname = host.split(":")[0] if host else ""
+    if hostname and hostname not in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+        return f"{request.scheme}://{host}"
+    # Detect this server's LAN IP via UDP connect trick (no packet sent).
+    ip = ""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.3)
+        s.connect(("8.8.8.8", 53))
+        ip = s.getsockname()[0]
+        s.close()
+    except Exception:
+        try:
+            ip = socket.gethostbyname(socket.gethostname())
+        except Exception:
+            ip = "localhost"
+    port = host.split(":")[1] if ":" in host else str(PORT)
+    return f"http://{ip}:{port}"
+
+
 def api_session():
     """Return current session info for the dashboard."""
     if not session.get("authenticated"):
@@ -1810,6 +1839,7 @@ def api_session():
         "role": session.get("role", "admin"),
         "org_id": current_org_id(),
         "totp_enabled": bool(row and row["totp_enabled"]),
+        "agent_server_url": _best_agent_url(),
     })
 
 

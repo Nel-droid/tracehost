@@ -1609,7 +1609,7 @@ function applyRoleUI(){
 function toggleAcct(){const ub=$('user-bar'),m=$('acct-menu');if(!ub||!m)return;const open=m.classList.toggle('open');ub.classList.toggle('open',open)}
 function closeAcct(){const ub=$('user-bar'),m=$('acct-menu');if(!m)return;m.classList.remove('open');if(ub)ub.classList.remove('open')}
 document.addEventListener('click',e=>{const sf=document.querySelector('.sfoot');if(sf&&!sf.contains(e.target))closeAcct()});
-async function loadSession(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){window._userRole=d.role||'admin';window._myUsername=d.username||'';$('user-bar').style.display='flex';$('logout-btn').style.display='flex';$('chpw-btn').style.display='flex';$('twofa-btn').style.display='flex';window._twofaEnabled=!!d.totp_enabled;$('twofa-badge').style.display=d.totp_enabled?'inline-block':'none';$('uname').textContent=d.display_name||d.username;$('uav').textContent=(d.display_name||d.username||'?').charAt(0).toUpperCase();applyRoleUI()}}catch(e){}}
+async function loadSession(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){window._userRole=d.role||'admin';window._myUsername=d.username||'';window._agentServerUrl=d.agent_server_url||'';$('user-bar').style.display='flex';$('logout-btn').style.display='flex';$('chpw-btn').style.display='flex';$('twofa-btn').style.display='flex';window._twofaEnabled=!!d.totp_enabled;$('twofa-badge').style.display=d.totp_enabled?'inline-block':'none';$('uname').textContent=d.display_name||d.username;$('uav').textContent=(d.display_name||d.username||'?').charAt(0).toUpperCase();applyRoleUI()}}catch(e){}}
 async function submitPasswordChange(){const err=$('chpw-err'),ok=$('chpw-ok'),btn=$('chpw-submit');err.style.display='none';ok.style.display='none';const cur=$('chpw-cur').value,np=$('chpw-new').value,cf=$('chpw-cfm').value;if(!cur||!np||!cf){err.textContent='All fields are required.';err.style.display='block';return}if(np!==cf){err.textContent='New passwords do not match.';err.style.display='block';return}if(np.length<8){err.textContent='Password must be at least 8 characters.';err.style.display='block';return}btn.disabled=true;btn.textContent='Changing…';try{const r=await fetch('/api/change-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({current:cur,new:np,confirm:cf})});const d=await r.json();if(r.ok){ok.textContent=d.message||'Password changed.';ok.style.display='block';err.style.display='none';$('chpw-cur').value='';$('chpw-new').value='';$('chpw-cfm').value='';setTimeout(()=>{$('chpw-modal').style.display='none';ok.style.display='none'},1500)}else{err.textContent=d.error||'Failed to change password.';err.style.display='block'}}catch(e){err.textContent='Network error.';err.style.display='block'}finally{btn.disabled=false;btn.textContent='Change'}}
 /* === TWO-FACTOR AUTH === */
 function _2faShow(state){['twofa-loading','twofa-off','twofa-setup','twofa-on','twofa-unavail'].forEach(id=>{$(id).style.display=(id==='twofa-'+state)?'block':'none'});$('twofa-err').style.display='none';$('twofa-ok').style.display='none'}
@@ -1892,7 +1892,11 @@ async function submitEnrollAgent(){
     $('agent-form').style.display='none';
     $('agent-token-value').textContent=d.token;
     // Pre-fill the ready-to-copy install command for this PC's token.
-    const serverUrl=window.location.origin;
+    // Use the server's own best-known reachable URL (set by the server from
+    // the request Host or its LAN IP) — window.location.origin would give
+    // 'http://localhost:8000' when the admin opens the dashboard on the
+    // server itself, which no remote agent can reach.
+    const serverUrl=(window._agentServerUrl)||window.location.origin;
     const cmd=`install-admin.bat <username> ${serverUrl} "${machine}" ${d.token}`;
     $('agent-cmd-server').textContent=serverUrl;
     $('agent-cmd-name').textContent=machine;
