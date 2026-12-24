@@ -360,6 +360,35 @@ def _scan_record(record):
                 "detail": f"User entered credentials on '{window[:80]}' via {process}",
             })
 
+    # --- Rule 3b: Password detected in a browser or other non-messaging app ---
+    # Chrome's password manager generates strong randoms like 'mQRZ9Y%32TGu3dY=!@#'
+    # for signups; users also type passwords into signup forms directly. These never
+    # hit Rule 1 because the window isn't a messaging app, but they ARE credentials
+    # and deserve a real alert (not just the inline POSSIBLE PASSWORD badge).
+    if not is_messaging:
+        pw_val = _extract_password(text)
+        if pw_val:
+            email_val = _extract_email(text) or _recent_pair_partner(record, want_email=True)
+            # Where was it? Browser tab (window_title), app name as fallback.
+            where = window[:80] or process.replace(".exe", "") or "unknown"
+            if email_val:
+                alerts.append({
+                    "severity": "critical",
+                    "category": "credential_sharing",
+                    "title": f"Credential pair captured in {process.replace('.exe','') or 'app'}",
+                    "detail": (f"Captured in '{where}'.\n"
+                               f"Email:    {email_val}\n"
+                               f"Password: {pw_val}"),
+                })
+            else:
+                alerts.append({
+                    "severity": "high",
+                    "category": "password_in_app",
+                    "title": f"Password captured in {process.replace('.exe','') or 'app'}",
+                    "detail": (f"High-entropy string (likely password) captured in '{where}'.\n"
+                               f"Password: {pw_val}"),
+                })
+
     # --- Rule 4: Admin / privileged commands ---
     if re.search(r'\b(net\s+user|runas|psexec|mimikatz|powershell\s+-exec|reg\s+add|wmic|certutil)\b', text, re.I):
         alerts.append({
