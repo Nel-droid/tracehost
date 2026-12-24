@@ -140,7 +140,7 @@ def write_record(rec):
 def write_banner():
     banner = {
         "type": "banner",
-        "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+        "ts": datetime.datetime.utcnow().isoformat(timespec="seconds"),
         "machine": MACHINE,
         "user": USER,
         "message": ("AUTHORIZED ENDPOINT-MONITORING AGENT. "
@@ -190,7 +190,7 @@ class LineBuffer:
         self.started = None
 
     def add(self, text, is_enter=False):
-        now = datetime.datetime.now().isoformat(timespec="milliseconds")
+        now = datetime.datetime.utcnow().isoformat(timespec="milliseconds")
         current = get_active_window()
         with self.lock:
             if self.window is not None and current != self.window and self.chars:
@@ -385,7 +385,7 @@ def heartbeat_loop(stop_event):
     while not stop_event.is_set():
         try:
             title, proc = get_active_window()
-            now = datetime.datetime.now().isoformat(timespec="milliseconds")
+            now = datetime.datetime.utcnow().isoformat(timespec="milliseconds")
             write_record({
                 "type": "heartbeat",
                 "machine": MACHINE,
@@ -411,7 +411,7 @@ def clipboard_loop(stop_event):
             if clip and clip != last_clip:
                 last_clip = clip
                 title, proc = get_active_window()
-                now = datetime.datetime.now().isoformat(timespec="milliseconds")
+                now = datetime.datetime.utcnow().isoformat(timespec="milliseconds")
                 rec = {
                     "type": "clipboard",
                     "machine": MACHINE,

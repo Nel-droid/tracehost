@@ -492,7 +492,7 @@ def init_db():
     if conn.execute("SELECT COUNT(*) FROM orgs").fetchone()[0] == 0:
         conn.execute(
             "INSERT INTO orgs (id,name,slug,active,created_at) VALUES (1,'Default Org','default',1,?)",
-            (datetime.datetime.now().isoformat(timespec="seconds"),))
+            (datetime.datetime.utcnow().isoformat(timespec="seconds"),))
     conn.execute("""
         CREATE TABLE IF NOT EXISTS records (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -604,7 +604,7 @@ def init_db():
     conn.execute("CREATE INDEX IF NOT EXISTS idx_users_org ON users(org_id)")
     # Seed from KL_LOCAL_USERS on first run (migrates the env-var based accounts into the DB)
     if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-        now = datetime.datetime.now().isoformat(timespec="seconds")
+        now = datetime.datetime.utcnow().isoformat(timespec="seconds")
         for u in LOCAL_USERS:
             conn.execute(
                 "INSERT OR IGNORE INTO users (org_id,username,password,role,display_name,active,created_at,updated_at) VALUES (1,?,?,?,?,1,?,?)",
@@ -693,7 +693,7 @@ DEFAULT_POLICIES = [
 
 def seed_default_policies(conn, org_id):
     """Insert the default DLP policy set for a given org."""
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     for name, field, pattern, sev, cat, title, desc in DEFAULT_POLICIES:
         conn.execute(
             "INSERT INTO policies (org_id,name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,?,1,?,?,?,?,?,?,?,?)",
@@ -703,7 +703,7 @@ def seed_default_policies(conn, org_id):
 def create_org(name, slug):
     """Provision a new tenant: org row + default policy set. Platform-operator action only."""
     conn = get_db()
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     cur = conn.execute("INSERT INTO orgs (name,slug,active,created_at) VALUES (?,?,1,?)", (name, slug, now))
     org_id = cur.lastrowid
     seed_default_policies(conn, org_id)
@@ -715,7 +715,7 @@ def create_org(name, slug):
 def create_org_admin(org_id, username, password, display_name=""):
     """Create the first admin user for a newly provisioned org."""
     conn = get_db()
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     existing = conn.execute("SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
     if existing:
         conn.close()
@@ -978,7 +978,7 @@ def enroll_agent():
     if not machine:
         return jsonify({"error": "machine name required"}), 400
     token = f"agent-{secrets.token_hex(20)}"
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn = get_db()
     conn.execute(
         "INSERT INTO agents (org_id, machine, token, label, enrolled_at, last_seen, active) VALUES (?,?,?,?,?,?,1)",
@@ -1036,7 +1036,7 @@ def create_policy():
         re.compile(pattern)
     except re.error as e:
         return jsonify({"error": f"Invalid regex: {e}"}), 400
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn = get_db()
     cur = conn.execute(
         "INSERT INTO policies (org_id,name,enabled,match_field,pattern,severity,category,title_tpl,description,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -1059,7 +1059,7 @@ def update_policy(pid):
             re.compile(data["pattern"])
         except re.error as e:
             return jsonify({"error": f"Invalid regex: {e}"}), 400
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     allowed = {"name", "enabled", "match_field", "pattern", "severity", "category", "title_tpl", "description"}
     sets, vals = [], []
     for k, v in data.items():
@@ -1099,7 +1099,7 @@ def toggle_policy(pid):
         return jsonify({"error": "not found"}), 404
     new_state = 0 if row["enabled"] else 1
     conn.execute("UPDATE policies SET enabled=?, updated_at=? WHERE id=? AND org_id=?",
-                 (new_state, datetime.datetime.now().isoformat(timespec="seconds"), pid, current_org_id()))
+                 (new_state, datetime.datetime.utcnow().isoformat(timespec="seconds"), pid, current_org_id()))
     conn.commit()
     conn.close()
     _audit("policy_toggle", f"Policy #{pid} {'enabled' if new_state else 'disabled'}")
@@ -1149,7 +1149,7 @@ def _validate_ingest_token(token):
     row = conn.execute("SELECT machine, org_id FROM agents WHERE token=? AND active=1", (token,)).fetchone()
     if row:
         conn.execute("UPDATE agents SET last_seen=? WHERE token=?",
-                     (datetime.datetime.now().isoformat(timespec="seconds"), token))
+                     (datetime.datetime.utcnow().isoformat(timespec="seconds"), token))
         conn.commit()
         conn.close()
         return row["machine"], row["org_id"]
@@ -1167,7 +1167,7 @@ def ingest():
         return jsonify({"error": "unauthorized"}), 401
     payload = request.get_json(silent=True) or {}
     records = payload.get("records", [])
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn = get_db()
     # Preferred alias: if the agent sent one and this device has no alias yet, set it.
     preferred_alias = (payload.get("preferred_alias") or "").strip()[:100]
@@ -1368,7 +1368,7 @@ def change_password():
     if not _verify_password(row["password"], current):
         conn.close()
         return jsonify({"error": "Current password is incorrect"}), 403
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn.execute("UPDATE users SET password = ?, updated_at = ? WHERE id = ?",
                  (_hash_password(new_pw), now, row["id"]))
     conn.commit()
@@ -1507,7 +1507,7 @@ def create_user():
         return jsonify({"error": "password must be at least 8 characters"}), 400
     if role not in VALID_ROLES:
         return jsonify({"error": f"role must be one of {', '.join(VALID_ROLES)}"}), 400
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn = get_db()
     existing = conn.execute("SELECT id FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
     if existing:
@@ -1560,7 +1560,7 @@ def update_user(uid):
     if not sets:
         conn.close()
         return jsonify({"error": "nothing to update"}), 400
-    sets.append("updated_at=?"); vals.append(datetime.datetime.now().isoformat(timespec="seconds"))
+    sets.append("updated_at=?"); vals.append(datetime.datetime.utcnow().isoformat(timespec="seconds"))
     vals.append(uid)
     vals.append(current_org_id())
     conn.execute(f"UPDATE users SET {','.join(sets)} WHERE id=? AND org_id=?", vals)
@@ -1645,7 +1645,7 @@ def _apply_retention(org_id, retention_days):
     """Delete records/alerts older than retention_days for one org. Returns counts deleted."""
     if not retention_days or retention_days <= 0:
         return {"records": 0, "alerts": 0}
-    cutoff = (datetime.datetime.now() - datetime.timedelta(days=retention_days)).isoformat(timespec="seconds")
+    cutoff = (datetime.datetime.utcnow() - datetime.timedelta(days=retention_days)).isoformat(timespec="seconds")
     conn = get_db()
     rec_deleted = conn.execute(
         "DELETE FROM records WHERE org_id=? AND ts_end IS NOT NULL AND ts_end < ?",
@@ -1719,7 +1719,7 @@ def set_device_alias():
         conn.close()
         _audit("device_alias_clear", f"Cleared display name for device '{machine}'")
         return jsonify({"machine": machine, "display_name": None})
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn.execute(
         "INSERT INTO device_aliases (org_id,machine,display_name,updated_at) VALUES (?,?,?,?) "
         "ON CONFLICT(org_id,machine) DO UPDATE SET display_name=excluded.display_name, updated_at=excluded.updated_at",
@@ -1780,7 +1780,7 @@ def create_webhook():
         return jsonify({"error": "a valid http(s) URL is required"}), 400
     if min_severity not in _SEVERITY_RANK:
         return jsonify({"error": "min_severity must be one of: low, medium, high, critical"}), 400
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn = get_db()
     cur = conn.execute(
         "INSERT INTO webhooks (org_id,url,secret,enabled,min_severity,created_at) VALUES (?,?,?,1,?,?)",
@@ -1926,7 +1926,7 @@ def create_api_key():
     full_key = f"thk_{secrets.token_hex(24)}"
     key_hash = hashlib.sha256(full_key.encode()).hexdigest()
     prefix = full_key[:12]
-    now = datetime.datetime.now().isoformat(timespec="seconds")
+    now = datetime.datetime.utcnow().isoformat(timespec="seconds")
     conn = get_db()
     cur = conn.execute(
         "INSERT INTO api_keys (org_id,name,key_hash,prefix,scope,enabled,created_at) VALUES (?,?,?,?,'read',1,?)",
@@ -2074,7 +2074,7 @@ def api_recent_events():
     """
     limit = min(int(request.args.get("limit", 15)), 100)
     minutes = min(int(request.args.get("minutes", 10)), 1440)
-    cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    cutoff = (datetime.datetime.utcnow() - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
     conn = get_db()
     rows = conn.execute(
         """SELECT id, type, machine, user, window_title, process, text, ts_end
@@ -2381,7 +2381,7 @@ def api_agents():
     ).fetchall()
     conn.close()
 
-    now = datetime.datetime.now()
+    now = datetime.datetime.utcnow()
     out = []
     counts = {"online": 0, "idle": 0, "offline": 0}
     for r in rows:
@@ -2547,7 +2547,7 @@ def export_csv():
 
     _audit("export_csv", f"Exported {len(clean_rows)} records as CSV")
     resp = Response(buf.getvalue(), mimetype="text/csv")
-    resp.headers["Content-Disposition"] = f"attachment; filename=Sentinel_Export_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+    resp.headers["Content-Disposition"] = f"attachment; filename=Sentinel_Export_{datetime.datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv"
     return resp
 
 
@@ -2723,7 +2723,7 @@ def export_xlsx():
     ws_sum['A1'].font = hdr_font
     ws_sum['A3'] = "Generated"
     ws_sum['A3'].font = label_font
-    ws_sum['B3'] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ws_sum['B3'] = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
     ws_sum['B3'].font = val_font
     ws_sum['A4'] = "Institution"
     ws_sum['A4'].font = label_font
@@ -2800,7 +2800,7 @@ def export_xlsx():
     buf.seek(0)
     _audit("export_xlsx", f"Exported {len(clean_rows)} records as Excel")
     resp = Response(buf.getvalue(), mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    resp.headers["Content-Disposition"] = f"attachment; filename=Sentinel_Report_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    resp.headers["Content-Disposition"] = f"attachment; filename=Sentinel_Report_{datetime.datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.xlsx"
     return resp
 
 
@@ -2885,7 +2885,7 @@ def export_pdf_html():
     keys_count = sum(1 for r in clean_rows if r["type"] == "keys")
     clip_count = sum(1 for r in clean_rows if r["type"] == "clipboard")
     cred_rows = [r for r in clean_rows if _sensitivity(r["text"], r["window_title"]) == "⚠ CREDENTIAL"]
-    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M")
 
     def esc_h(s):
         return (s or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -3084,7 +3084,7 @@ def alert_stats():
             devices[m] = {"critical": 0, "high": 0, "medium": 0, "low": 0, "score": 0, "activity": 0}
         devices[m][r["severity"]] = r["c"]
     # Hour-window activity volume per machine, counted from all live devices
-    cutoff = (datetime.datetime.now() - datetime.timedelta(hours=1)).isoformat(timespec="seconds")
+    cutoff = (datetime.datetime.utcnow() - datetime.timedelta(hours=1)).isoformat(timespec="seconds")
     act_rows = conn.execute(
         """SELECT machine,
                   SUM(CASE WHEN type='keys' THEN 1 ELSE 0 END) k,
