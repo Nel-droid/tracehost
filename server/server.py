@@ -214,6 +214,37 @@ _EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z]{2,}', re.I)
 # Apps considered messaging / sharing platforms
 _MSG_APPS = re.compile(r'telegram|whatsapp|signal|viber|messenger|discord|slack|teams', re.I)
 
+def _recent_pair_partner(record, want_email, window_sec=300):
+    """Look back through records for the same machine+window: did the OTHER half of a
+    credential pair appear within the last `window_sec` seconds?
+      * want_email=True  -> look for a recent record containing an email address
+      * want_email=False -> look for a recent record containing a password-like token
+    Returns a short snippet of the partner record's text, or None.
+    Keeps correlation lightweight — no cross-session joins, just 'same window, recent'.
+    """
+    try:
+        conn = get_db()
+        machine = record.get("machine") or ""
+        window = record.get("window_title") or ""
+        since = (datetime.datetime.utcnow() - datetime.timedelta(seconds=window_sec)).isoformat(timespec="seconds")
+        rows = conn.execute(
+            "SELECT text FROM records WHERE machine=? AND window_title=? AND ts_end>=? "
+            "ORDER BY ts_end DESC LIMIT 40",
+            (machine, window, since),
+        ).fetchall()
+        for r in rows:
+            t = (r["text"] or "").strip()
+            if not t:
+                continue
+            if want_email and _EMAIL_RE.search(t):
+                return t[:60]
+            if (not want_email) and _looks_like_password(t):
+                return t[:60]
+    except Exception:
+        pass
+    return None
+
+
 def _scan_record(record):
     """
     Scan a single record for policy violations.
@@ -230,62 +261,53 @@ def _scan_record(record):
     is_telegram = "telegram" in combined
     is_messaging = bool(_MSG_APPS.search(combined))
 
-    # --- Rule 1: Credential sharing via Telegram with unauthorized contact ---
-    if is_telegram:
-        has_cred = any(p.search(text) for p in _CRED_SHARE_PATTERNS)
-        # Also detect: email + password-like string pair (even without "password:" label)
+    # --- Rule 1: Credential sharing via any messaging app ---
+    # Emails and passwords almost always appear together when credentials are shared,
+    # but often in SEPARATE messages (email first, password after, or vice versa).
+    # So we always flag emails and passwords in messaging apps, and upgrade to a
+    # credential-pair alert when both are seen in the same window within 5 minutes.
+    if is_messaging:
+        approved = _is_approved_contact(window) if is_telegram else False
+        contact = _extract_telegram_contact(window) if is_telegram else window[:60]
+        app_name = process.replace(".exe", "") or ("Telegram" if is_telegram else "chat")
+
+        has_cred_label = any(p.search(text) for p in _CRED_SHARE_PATTERNS)
         has_email = bool(_EMAIL_RE.search(text))
         has_passlike = _looks_like_password(text)
-        # Email alone in a messaging app is worth noting
-        is_cred_pair = has_email and has_passlike  # email + password in same record
-        if has_cred or is_cred_pair or (has_email and has_passlike):
-            # Check if the window title mentions an approved contact
-            approved = _is_approved_contact(window)
-            if not approved:
-                contact = _extract_telegram_contact(window)
-                if is_cred_pair:
-                    detail = f"Email + password pair shared via Telegram with '{contact}'. Email detected with high-entropy password string. Text: {text[:150]}"
-                else:
-                    detail = f"Credentials shared via Telegram with '{contact}' — not an approved security contact. Text: {text[:150]}"
+
+        if not approved and (has_cred_label or has_email or has_passlike):
+            # Same record carries both halves → immediate credential pair.
+            # Otherwise, look back 5 min for the opposite half from the same window.
+            partner = None
+            both_here = has_email and has_passlike
+            if not both_here:
+                if has_email:
+                    partner = _recent_pair_partner(record, want_email=False)
+                elif has_passlike:
+                    partner = _recent_pair_partner(record, want_email=True)
+
+            if has_cred_label or both_here or partner:
+                paired_note = "same message" if both_here else (f"paired with earlier '{partner}'" if partner else "labelled 'password:' or similar")
                 alerts.append({
                     "severity": "critical",
                     "category": "credential_sharing",
-                    "title": "Unauthorized credential sharing detected",
-                    "detail": detail,
+                    "title": f"Credential pair shared in {app_name}",
+                    "detail": f"Email + password detected in chat with '{contact}' ({paired_note}). Text: {text[:150]}",
                 })
-        # Detect email alone (might be first half of a credential pair)
-        elif has_email and not _is_approved_contact(window):
-            contact = _extract_telegram_contact(window)
-            alerts.append({
-                "severity": "medium",
-                "category": "email_in_chat",
-                "title": "Email address shared in Telegram",
-                "detail": f"Email address detected in chat with '{contact}'. May be part of credential sharing. Text: {text[:120]}",
-            })
-        # Detect bare password-like string (second half of a pair)
-        elif has_passlike and not _is_approved_contact(window):
-            contact = _extract_telegram_contact(window)
-            alerts.append({
-                "severity": "high",
-                "category": "credential_sharing",
-                "title": "Possible password shared in Telegram",
-                "detail": f"High-entropy string (likely password) sent via Telegram to '{contact}'. Text: {text[:120]}",
-            })
-
-    # --- Rule 2: Credential sharing via ANY messaging app (non-Telegram) ---
-    elif is_messaging:
-        has_cred = any(p.search(text) for p in _CRED_SHARE_PATTERNS)
-        has_email = bool(_EMAIL_RE.search(text))
-        has_passlike = _looks_like_password(text)
-        if has_cred or (has_email and has_passlike) or has_passlike:
-            app_name = process.replace(".exe", "")
-            sev = "critical" if (has_email and has_passlike) else "high"
-            alerts.append({
-                "severity": sev,
-                "category": "credential_sharing",
-                "title": f"Credentials detected in {app_name}",
-                "detail": f"Credential-like content found in {app_name} ({window[:60]}). Text: {text[:150]}",
-            })
+            elif has_email:
+                alerts.append({
+                    "severity": "medium",
+                    "category": "email_in_chat",
+                    "title": f"Email address shared in {app_name}",
+                    "detail": f"Email address detected in chat with '{contact}'. Often the first half of a credential share — watch for a password nearby. Text: {text[:120]}",
+                })
+            elif has_passlike:
+                alerts.append({
+                    "severity": "high",
+                    "category": "credential_sharing",
+                    "title": f"Possible password shared in {app_name}",
+                    "detail": f"High-entropy string (likely password) sent to '{contact}'. Text: {text[:120]}",
+                })
 
     # --- Rule 3: Password typed in a login page (informational) ---
     if re.search(r'login|sign.?in|auth|portal', window, re.I):
