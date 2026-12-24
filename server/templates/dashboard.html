@@ -880,12 +880,18 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 </div>
 </div>
 <div id="agent-token-result" style="display:none">
-<p style="font-size:11.5px;color:var(--muted);margin-bottom:10px;line-height:1.5">Save this token now — it won't be shown again. Set it as <code style="color:var(--ac2)">KL_TOKEN</code> on the agent's environment.</p>
-<div style="display:flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:9px 12px;margin-bottom:16px">
-<code id="agent-token-value" style="flex:1;font-size:11px;color:var(--ok);word-break:break-all"></code>
+<p style="font-size:11.5px;color:var(--muted);margin-bottom:10px;line-height:1.5"><b style="color:var(--ink)">Save this token now</b> — it will not be shown again. This PC alone uses it; if the token leaks, revoke it from the Monitored PCs list without touching the others.</p>
+<div style="display:flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:9px 12px;margin-bottom:14px">
+<code id="agent-token-value" style="flex:1;font-size:11px;color:var(--ok);word-break:break-all;font-family:var(--mono)"></code>
 <button onclick="copyText(document.getElementById('agent-token-value').textContent,this)" style="width:26px;height:26px;border:1px solid var(--ln);border-radius:6px;background:var(--surf);color:var(--muted);cursor:pointer;display:grid;place-items:center;flex-shrink:0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
 </div>
-<button onclick="closeAgentModal()" style="width:100%;padding:9px;border:0;border-radius:8px;background:#6366f1;color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Done</button>
+<p style="font-size:10.5px;color:var(--faint);margin-bottom:6px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">Install command for this PC</p>
+<div style="background:var(--bg);border:1px solid var(--ln);border-radius:8px;padding:9px 12px;margin-bottom:14px;font-family:var(--mono);font-size:10.5px;color:var(--ink);word-break:break-all;line-height:1.5">
+install-admin.bat <span id="agent-cmd-user" style="color:var(--ac2)">&lt;username&gt;</span> <span id="agent-cmd-server" style="color:var(--ac2)"></span> "<span id="agent-cmd-name" style="color:var(--ac2)"></span>" <span id="agent-cmd-token" style="color:var(--ok)"></span>
+</div>
+<button onclick="copyText($('agent-cmd-full').textContent,this)" style="width:100%;padding:9px;border:1px solid var(--ln);border-radius:8px;background:var(--surf);color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit;margin-bottom:8px">Copy full install command</button>
+<span id="agent-cmd-full" style="display:none"></span>
+<button onclick="closeAgentModal()" style="width:100%;padding:9px;border:0;border-radius:8px;background:var(--ac);color:#fff;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit">Done</button>
 </div>
 </div>
 </div>
@@ -1841,8 +1847,15 @@ async function submitEnrollAgent(){
     if(!r.ok){err.textContent=d.error||'Failed to enroll agent';err.style.display='block';return}
     $('agent-form').style.display='none';
     $('agent-token-value').textContent=d.token;
+    // Pre-fill the ready-to-copy install command for this PC's token.
+    const serverUrl=window.location.origin;
+    const cmd=`install-admin.bat <username> ${serverUrl} "${machine}" ${d.token}`;
+    $('agent-cmd-server').textContent=serverUrl;
+    $('agent-cmd-name').textContent=machine;
+    $('agent-cmd-token').textContent=d.token;
+    $('agent-cmd-full').textContent=cmd;
     $('agent-token-result').style.display='block';
-    toast('Agent enrolled','success');
+    toast('PC enrolled — token ready. Copy the install command.','success',3500);
   }catch(e){err.textContent='Network error';err.style.display='block'}
 }
 async function revokeAgent(id,machine){
