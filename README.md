@@ -295,4 +295,4 @@ MIT — see [`LICENSE`](LICENSE).
 
 ---
 
-<sub>Built by <a href="https://nel-droid.github.io/Resume/">Eldor Nabijonov</a>. Dashboard screenshots are from a local demo instance seeded with synthetic records — no real user data.</sub>
+<sub>Built by <a href="https://cipheryx.github.io/Resume/">Eldor Nabijonov</a>. Dashboard screenshots are from a local demo instance seeded with synthetic records — no real user data.</sub>
