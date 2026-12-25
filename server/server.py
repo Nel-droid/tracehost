@@ -1133,88 +1133,98 @@ def _login_html(error=None, ad_mode=False):
     """Return styled login page HTML."""
     err_html = f'<div class="err">{error}</div>' if error else ''
     mode_note = 'Sign in with your Active Directory account' if ad_mode else 'Sign in to access the monitoring console'
-    return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    html = '''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentinel — Sign In</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Saira+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
-*{{box-sizing:border-box;margin:0;padding:0}}
-body{{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#050810;color:#edf1fa;font-family:"Inter",system-ui,sans-serif;padding:20px}}
-.wrap{{display:flex;gap:0;max-width:900px;width:100%;border-radius:20px;overflow:hidden;box-shadow:0 4px 40px rgba(0,0,0,.5)}}
-.left{{flex:1;background:linear-gradient(135deg,#1e1b4b,#312e81,#4338ca);padding:48px 40px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}}
-.left::before{{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 70%,rgba(99,102,241,.3),transparent 60%);pointer-events:none}}
-.left .logo{{display:flex;align-items:center;gap:12px;margin-bottom:28px;position:relative}}
-.left .logo .ic{{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:rgba(255,255,255,.15);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.1)}}
-.left .logo .ic svg{{width:24px;height:24px;color:#fff}}
-.left .logo .t{{font-weight:900;font-size:20px;color:#fff}}
-.left .logo .t span{{font-weight:400;opacity:.7;font-size:16px}}
-.left h2{{font-size:28px;font-weight:800;color:#fff;line-height:1.2;margin-bottom:12px;position:relative}}
-.left p{{color:rgba(255,255,255,.6);font-size:13px;line-height:1.6;position:relative}}
-.left .feat{{margin-top:28px;display:flex;flex-direction:column;gap:10px;position:relative}}
-.left .feat .f{{display:flex;align-items:center;gap:10px;color:rgba(255,255,255,.75);font-size:12px;font-weight:500}}
-.left .feat .f svg{{width:16px;height:16px;color:#a5b4fc;flex-shrink:0}}
-.right{{width:380px;background:#0c1220;padding:48px 36px;display:flex;flex-direction:column;justify-content:center}}
-.right h3{{font-size:20px;font-weight:800;margin-bottom:6px}}
-.right .sub{{font-size:12px;color:#586888;margin-bottom:28px}}
-.ff{{margin-bottom:16px}}
-.ff label{{display:block;font-size:10px;font-weight:700;color:#586888;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}}
-.ff input{{width:100%;padding:11px 14px;border:1px solid #1a2440;border-radius:10px;background:#111828;color:#edf1fa;font-size:13px;font-family:inherit;transition:.15s}}
-.ff input:focus{{outline:none;border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.12)}}
-.btn{{width:100%;padding:12px;border:0;border-radius:10px;background:#6366f1;color:#fff;font-size:14px;font-weight:700;cursor:pointer;transition:.15s;font-family:inherit;margin-top:4px}}
-.btn:hover{{background:#4f46e5}}.btn:active{{transform:scale(.98)}}
-.err{{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:10px 14px;color:#fb7185;font-size:12px;font-weight:500;margin-bottom:16px}}
-.foot{{margin-top:24px;text-align:center;font-size:9px;color:#3a4868}}
-@media(max-width:700px){{.wrap{{flex-direction:column}}.left{{padding:32px 28px}}.right{{width:100%;padding:32px 28px}}}}
+:root{--bg:#060b16;--panel:#0b1322;--ink:#e6ecf5;--mut:#8ea0bd;--faint:#5a6b8a;--ln:#1b2740;--surf:#0f1829;--ac:#2ee6a6;--ac2:#6ff2c6;--cy:#22d3ee;--risk:#fb7185;--disp:"Saira Condensed","Arial Narrow",sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);font-family:"Inter",system-ui,sans-serif;padding:20px;-webkit-font-smoothing:antialiased}
+.wrap{display:flex;max-width:980px;width:100%;border-radius:22px;overflow:hidden;box-shadow:0 30px 80px -20px rgba(0,0,0,.75);border:1px solid var(--ln)}
+.left{flex:1;position:relative;background:var(--panel);padding:52px 46px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;min-height:560px}
+.left::before{content:"";position:absolute;inset:0;background:radial-gradient(130% 100% at 0% 100%,rgba(46,230,166,.16),transparent 55%),radial-gradient(90% 80% at 100% 0%,rgba(34,211,238,.10),transparent 60%)}
+.left::after{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--ln) 1px,transparent 1px),linear-gradient(90deg,var(--ln) 1px,transparent 1px);background-size:34px 34px;opacity:.22;-webkit-mask-image:radial-gradient(120% 90% at 20% 30%,#000,transparent 75%);mask-image:radial-gradient(120% 90% at 20% 30%,#000,transparent 75%)}
+.left>*{position:relative}
+.logo{display:flex;align-items:center;gap:12px}
+.logo .ic{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,var(--ac),var(--cy));box-shadow:0 0 18px rgba(46,230,166,.45)}
+.logo .ic svg{width:23px;height:23px;color:#05231a}
+.logo .t{font-family:var(--disp);font-weight:800;font-size:22px;letter-spacing:.06em;text-transform:uppercase;color:#fff;line-height:1}
+.logo .t span{display:block;font-family:"Inter";font-weight:600;font-size:10.5px;letter-spacing:.22em;color:var(--ac2);margin-top:3px}
+.hero h2{font-family:var(--disp);font-weight:800;font-size:clamp(46px,6vw,66px);line-height:.92;letter-spacing:.005em;text-transform:uppercase;color:#fff}
+.hero h2 em{font-style:normal;color:var(--ac)}
+.hero p{margin-top:16px;max-width:34ch;color:var(--mut);font-size:13.5px;line-height:1.6}
+.pulse{display:inline-flex;align-items:center;gap:8px;margin-bottom:20px;padding:5px 12px 5px 10px;border:1px solid var(--ln);border-radius:99px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ac2);background:rgba(46,230,166,.06)}
+.pulse i{width:7px;height:7px;border-radius:50%;background:var(--ac);animation:pp 1.8s ease-out infinite}
+@keyframes pp{0%{box-shadow:0 0 0 0 rgba(46,230,166,.55)}70%{box-shadow:0 0 0 7px rgba(46,230,166,0)}100%{box-shadow:0 0 0 0 rgba(46,230,166,0)}}
+@media(prefers-reduced-motion:reduce){.pulse i{animation:none}}
+.feat{display:flex;flex-direction:column;gap:11px}
+.feat .f{display:flex;align-items:center;gap:11px;color:var(--mut);font-size:12.5px;font-weight:500}
+.feat .f svg{width:17px;height:17px;color:var(--ac);flex-shrink:0}
+.right{width:400px;background:var(--bg);padding:52px 40px;display:flex;flex-direction:column;justify-content:center}
+.right h3{font-family:var(--disp);font-size:34px;font-weight:800;text-transform:uppercase;letter-spacing:.01em}
+.right .sub{font-size:12.5px;color:var(--faint);margin:4px 0 26px}
+.ff{margin-bottom:15px}
+.ff label{display:block;font-size:10px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.1em;margin-bottom:7px}
+.ff input{width:100%;padding:12px 14px;border:1px solid var(--ln);border-radius:11px;background:var(--surf);color:var(--ink);font-size:13.5px;font-family:inherit;transition:.15s}
+.ff input::placeholder{color:var(--faint)}
+.ff input:focus{outline:none;border-color:var(--ac);box-shadow:0 0 0 3px rgba(46,230,166,.14)}
+.btn{width:100%;padding:13px;border:0;border-radius:11px;background:var(--ac);color:#04231a;font-size:14px;font-weight:800;cursor:pointer;transition:.15s;font-family:inherit;margin-top:8px;letter-spacing:.01em}
+.btn:hover{background:var(--ac2)}.btn:active{transform:scale(.99)}
+.err{background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.3);border-radius:10px;padding:10px 14px;color:var(--risk);font-size:12px;font-weight:600;margin-bottom:16px}
+.foot{margin-top:26px;text-align:center;font-size:9.5px;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+@media(max-width:760px){.wrap{flex-direction:column;max-width:420px}.left{min-height:0;padding:36px 30px;gap:26px}.right{width:100%;padding:36px 30px}}
 </style></head><body>
 <div class="wrap"><div class="left">
-<div class="logo"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5"/><circle cx="12" cy="12" r="3" fill="none"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg></div><div class="t">Sentinel <span>Console</span></div></div>
-<h2>Network Activity<br>Monitoring</h2>
-<p>Authorized endpoint monitoring console. For sanctioned, consented use in test and lab environments only.</p>
+<div class="logo"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg></div><div class="t">Sentinel<span>Network Monitor</span></div></div>
+<div class="hero"><div class="pulse"><i></i>LIVE · ON-PREMISES</div>
+<h2>Every endpoint.<br><em>One console.</em></h2>
+<p>Authorized endpoint monitoring for sanctioned, consented use in test and lab environments. All data stays on your own network.</p></div>
 <div class="feat">
-<div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/></svg>Consented, policy-based endpoint monitoring</div>
 <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>Real-time device activity tracking</div>
-<div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Credential &amp; sensitive data detection</div>
+<div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>Credential &amp; sensitive-data detection</div>
 <div class="f"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 4H3l7 8v5l4 2v-7l7-8z"/></svg>All data retained on-premises</div>
 </div></div>
 <div class="right">
-<h3>Sign in</h3>
-<div class="sub">{mode_note}</div>
-{err_html}
+<h3>Sign in</h3><div class="sub">__MODE__</div>
+__ERR__
 <form method="POST" action="/login">
 <div class="ff"><label>Username</label><input type="text" name="username" placeholder="Enter your username" autocomplete="username" autofocus required></div>
-<div class="ff"><label>Password</label><div style="position:relative"><input type="password" name="password" id="pw" placeholder="Enter your password" autocomplete="current-password" required style="padding-right:40px"><button type="button" onclick="const p=document.getElementById('pw');const s=p.type==='password';p.type=s?'text':'password';this.innerHTML=s?'<svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; width=&quot;16&quot; height=&quot;16&quot;><path d=&quot;M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22&quot;/></svg>':'<svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; width=&quot;16&quot; height=&quot;16&quot;><path d=&quot;M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z&quot;/><circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;3&quot;/></svg>'" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#586888;padding:4px;display:grid;place-items:center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+<div class="ff"><label>Password</label><div style="position:relative"><input type="password" name="password" id="pw" placeholder="Enter your password" autocomplete="current-password" required style="padding-right:40px"><button type="button" onclick="const p=document.getElementById('pw');const s=p.type==='password';p.type=s?'text':'password';this.innerHTML=s?'<svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; width=&quot;16&quot; height=&quot;16&quot;><path d=&quot;M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22&quot;/></svg>':'<svg viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; width=&quot;16&quot; height=&quot;16&quot;><path d=&quot;M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z&quot;/><circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;3&quot;/></svg>'" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--faint);padding:4px;display:grid;place-items:center"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
 <button type="submit" class="btn">Sign in</button>
 </form>
-<div class="foot">tracehost &middot; Authorized Monitoring Use Only</div>
+<div class="foot">tracehost · Authorized Monitoring Use Only</div>
 </div></div></body></html>'''
+    return html.replace('__ERR__', err_html).replace('__MODE__', mode_note)
 
 
 def _login_2fa_html(error=None):
     """Second-step login page: prompt for the 6-digit authenticator code."""
     err_html = f'<div class="err">{error}</div>' if error else ''
-    return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    html = '''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sentinel — Two-Factor</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Saira+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
-*{{box-sizing:border-box;margin:0;padding:0}}
-body{{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#050810;color:#edf1fa;font-family:"Inter",system-ui,sans-serif;padding:20px}}
-.card{{width:380px;max-width:100%;background:#0c1220;border:1px solid #1a2440;border-radius:18px;padding:40px 34px;box-shadow:0 4px 40px rgba(0,0,0,.5)}}
-.ic{{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:rgba(99,102,241,.14);border:1px solid rgba(99,102,241,.25);margin-bottom:20px}}
-.ic svg{{width:26px;height:26px;color:#a5b4fc}}
-h3{{font-size:20px;font-weight:800;margin-bottom:6px}}
-.sub{{font-size:12px;color:#586888;margin-bottom:24px;line-height:1.5}}
-label{{display:block;font-size:10px;font-weight:700;color:#586888;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}}
-input{{width:100%;padding:13px 14px;border:1px solid #1a2440;border-radius:10px;background:#111828;color:#edf1fa;font-size:20px;font-family:inherit;letter-spacing:.3em;text-align:center;transition:.15s}}
-input:focus{{outline:none;border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.12)}}
-.btn{{width:100%;padding:12px;border:0;border-radius:10px;background:#6366f1;color:#fff;font-size:14px;font-weight:700;cursor:pointer;transition:.15s;font-family:inherit;margin-top:16px}}
-.btn:hover{{background:#4f46e5}}.btn:active{{transform:scale(.98)}}
-.err{{background:rgba(251,113,133,.1);border:1px solid rgba(251,113,133,.2);border-radius:8px;padding:10px 14px;color:#fb7185;font-size:12px;font-weight:500;margin-bottom:16px}}
-.alt{{margin-top:18px;text-align:center;font-size:11px}}.alt a{{color:#586888;text-decoration:none}}.alt a:hover{{color:#a5b4fc}}
+:root{--bg:#060b16;--surf:#0f1829;--ink:#e6ecf5;--mut:#8ea0bd;--faint:#5a6b8a;--ln:#1b2740;--ac:#2ee6a6;--ac2:#6ff2c6;--risk:#fb7185;--disp:"Saira Condensed","Arial Narrow",sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);font-family:"Inter",system-ui,sans-serif;padding:20px;-webkit-font-smoothing:antialiased}
+.card{width:392px;max-width:100%;background:#0b1322;border:1px solid var(--ln);border-radius:20px;padding:40px 34px;box-shadow:0 30px 80px -20px rgba(0,0,0,.75)}
+.ic{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:rgba(46,230,166,.12);border:1px solid rgba(46,230,166,.3);margin-bottom:20px}
+.ic svg{width:26px;height:26px;color:var(--ac2)}
+h3{font-family:var(--disp);font-size:30px;font-weight:800;text-transform:uppercase;letter-spacing:.01em;margin-bottom:6px}
+.sub{font-size:12.5px;color:var(--faint);margin-bottom:24px;line-height:1.5}
+label{display:block;font-size:10px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.1em;margin-bottom:7px}
+input{width:100%;padding:14px;border:1px solid var(--ln);border-radius:11px;background:var(--surf);color:var(--ink);font-family:var(--disp);font-size:26px;font-weight:700;letter-spacing:.42em;text-align:center;transition:.15s}
+input:focus{outline:none;border-color:var(--ac);box-shadow:0 0 0 3px rgba(46,230,166,.14)}
+.btn{width:100%;padding:13px;border:0;border-radius:11px;background:var(--ac);color:#04231a;font-size:14px;font-weight:800;cursor:pointer;transition:.15s;font-family:inherit;margin-top:16px}
+.btn:hover{background:var(--ac2)}.btn:active{transform:scale(.99)}
+.err{background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.3);border-radius:10px;padding:10px 14px;color:var(--risk);font-size:12px;font-weight:600;margin-bottom:16px}
+.alt{margin-top:18px;text-align:center;font-size:11px}.alt a{color:var(--faint);text-decoration:none}.alt a:hover{color:var(--ac2)}
 </style></head><body>
 <div class="card">
 <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1"/></svg></div>
-<h3>Two-factor verification</h3>
+<h3>Two-factor</h3>
 <div class="sub">Enter the 6-digit code from your authenticator app to finish signing in.</div>
-{err_html}
+__ERR__
 <form method="POST" action="/login/verify-2fa">
 <label>Authentication Code</label>
 <input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="000000" autofocus required>
@@ -1222,6 +1232,7 @@ input:focus{{outline:none;border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,
 </form>
 <div class="alt"><a href="/logout">Cancel and sign out</a></div>
 </div></body></html>'''
+    return html.replace('__ERR__', err_html)
 
 
 # ---------------------------------------------------------------------------
@@ -1798,7 +1809,6 @@ def api_2fa_disable():
     return jsonify({"ok": True})
 
 
-@app.route("/api/session")
 def _best_agent_url():
     """Pick the server URL a remote agent should use.
     Prefer KL_PUBLIC_URL if set, else the request's Host header when it isn't a
@@ -1827,6 +1837,7 @@ def _best_agent_url():
     return f"http://{ip}:{port}"
 
 
+@app.route("/api/session")
 def api_session():
     """Return current session info for the dashboard."""
     if not session.get("authenticated"):

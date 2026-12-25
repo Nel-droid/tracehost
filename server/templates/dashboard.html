@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sentinel — Network Activity Console</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='40' fill='%236366f1'/><circle cx='50' cy='50' r='25' fill='none' stroke='white' stroke-width='4'/><circle cx='50' cy='50' r='10' fill='none' stroke='white' stroke-width='4'/><line x1='50' y1='10' x2='50' y2='25' stroke='white' stroke-width='4'/><line x1='50' y1='75' x2='50' y2='90' stroke='white' stroke-width='4'/><line x1='10' y1='50' x2='25' y2='50' stroke='white' stroke-width='4'/><line x1='75' y1='50' x2='90' y2='50' stroke='white' stroke-width='4'/></svg>">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500&family=Saira+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
   /* OPTION G — final spec. Surfaces + layers:
@@ -20,11 +20,11 @@
   --ink:#e2e8f0;--muted:#94a3b8;--faint:#64748b;--dim:#475569;
   --ln:#1f2d4e;--ln2:#2d3d64;--ln3:#425280;
   /* Primary cyan — active states, primary actions, Live indicator. */
-  --ac:#22d3ee;--ac2:#67e8f9;--ac3:#a5f3fc;--acW:rgba(34,211,238,.10);
+  --ac:#2ee6a6;--ac2:#6ff2c6;--ac3:#aef7dd;--acW:rgba(46,230,166,.12);
   /* Secondary violet — appears only inside gradients, never standalone. */
   --vio:#818cf8;
-  --ac-grad:linear-gradient(135deg,#22d3ee 0%,#818cf8 100%);
-  --ac-glow:0 0 14px rgba(34,211,238,.45),0 0 28px rgba(129,140,248,.20);
+  --ac-grad:linear-gradient(135deg,#2ee6a6 0%,#22d3ee 100%);
+  --ac-glow:0 0 14px rgba(46,230,166,.40),0 0 26px rgba(34,211,238,.18);
   --cy:#22d3ee;--rose:#f87171;--amb:#fbbf24;
   /* Status is SEMANTIC and reserved. Red stays for risk/offline only — never a chart color. */
   --ok:#4ade80;--okW:rgba(74,222,128,.12);
@@ -34,6 +34,8 @@
   /* Mono face for data — the one typographic move that makes this feel like
      a measurement tool. Applied to numbers, hostnames, timestamps, payloads. */
   --mono:"JetBrains Mono","SF Mono",ui-monospace,Consolas,monospace;
+  /* Condensed display face — the gauge readout look for big numbers and titles. */
+  --disp:"Saira Condensed","Arial Narrow",sans-serif;
   --r:8px;--rs:6px;--sw:248px;--sw-c:64px;
   --sh:0 1px 2px rgba(0,0,0,.25),0 4px 14px rgba(0,0,0,.22);
   --ss:0 1px 2px rgba(0,0,0,.18);
@@ -50,7 +52,7 @@ html[data-theme="light"]{
   --ink:#141414;--muted:#4a4a52;--faint:#767680;--dim:#b4b0a6;
   --ln:#e7e0cf;--ln2:#d6cdb8;--ln3:#bdb299;
   /* Signature deep navy: the only strong accent, used sparingly. */
-  --ac:#0d1f3c;--ac2:#1e3356;--ac3:#2b4874;--acW:rgba(13,31,60,.07);
+  --ac:#0b6e4f;--ac2:#0f8a63;--ac3:#13a676;--acW:rgba(11,110,79,.08);
   --cy:#0e7490;--vio:#4338ca;--rose:#be123c;--amb:#b45309;
   --ok:#15803d;--okW:#dcf4e3;--warn:#b45309;--warnW:#fdebc7;--err:#be123c;--errW:#fde2e6;
   --mark:#ffe08a;
@@ -80,8 +82,8 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 /* Logo mark gets the aurora gradient too — it's a brand moment, so it earns the drama. */
 .logo .ic{width:32px;height:32px;border-radius:var(--rs);display:grid;place-items:center;background:var(--ac-grad);box-shadow:var(--ac-glow);flex-shrink:0}
 .logo .ic svg{width:18px;height:18px;color:#fff}
-.logo .t{font-weight:800;font-size:14px;line-height:1.15;letter-spacing:-.005em}
-.logo .t span{font-weight:500;color:var(--muted);font-size:12.5px;letter-spacing:0}
+.logo .t{font-family:var(--disp);font-weight:800;font-size:17px;line-height:1.05;letter-spacing:.01em;text-transform:uppercase}
+.logo .t span{font-weight:600;color:var(--muted);font-size:13px;letter-spacing:.04em}
 .logo .s{font-size:8.5px;color:var(--dim);font-weight:700;text-transform:uppercase;letter-spacing:.1em;margin-top:2px}
 .sctog{margin-left:auto;width:22px;height:22px;border-radius:5px;border:1px solid var(--ln);background:var(--surf);color:var(--faint);display:grid;place-items:center;cursor:pointer;flex-shrink:0;transition:all .12s}
 .sctog:hover{color:var(--ink);border-color:var(--ln2)}
@@ -169,7 +171,7 @@ body{background:var(--bg);color:var(--ink);font:14px/1.55 "Inter",system-ui,sans
 .crumb{display:flex;align-items:center;gap:6px;font-size:13px}
 .crumb span{color:var(--faint);font-weight:600}
 .crumb svg{color:var(--dim);flex-shrink:0}
-.crumb b{font-size:15px;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
+.crumb b{font-family:var(--disp);font-size:23px;font-weight:800;letter-spacing:.005em;color:var(--ink)}
 .top .sub{font-size:11px;color:var(--muted);margin-top:3px;font-weight:500}
 .top .spacer{flex:1}
 .rmeta{font-size:10px;color:var(--dim);font-weight:500;white-space:nowrap}
@@ -226,16 +228,18 @@ body[data-panel="summary"] .atbar{display:none}
 .tiles,.tiles2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:12px;animation:fadeUp .35s ease both}
 .tiles2{margin-bottom:22px}
 @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.tile{background:var(--glass);border:1px solid var(--gb);border-radius:var(--r);padding:16px 18px 12px;position:relative;overflow:hidden;box-shadow:var(--ss);transition:all .2s}
+.tile{background:var(--glass);border:1px solid var(--gb);border-radius:var(--r);padding:18px 20px 14px;position:relative;overflow:hidden;box-shadow:var(--ss);transition:all .2s}
 .tile:hover{transform:translateY(-2px);border-color:var(--ln2);box-shadow:var(--sh)}
-.tile::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;opacity:.7}
+.tile::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;opacity:1}
 .tile.c1::before{background:linear-gradient(90deg,var(--ac),var(--ac3))}.tile.c2::before{background:linear-gradient(90deg,var(--vio),var(--rose))}.tile.c3::before{background:linear-gradient(90deg,var(--ok),var(--cy))}.tile.c4::before{background:linear-gradient(90deg,var(--amb),var(--rose))}.tile.c5::before{background:linear-gradient(90deg,var(--faint),var(--muted))}
 .tile .tic{position:absolute;right:14px;top:14px;width:30px;height:30px;border-radius:8px;display:grid;place-items:center}
 .tile .tic svg{width:14px;height:14px}
-.tile .k{font-size:9.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.08em}
+.tile .k{font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.1em}
+.tile.c5[data-hot="1"]{background:var(--errW);border-color:var(--err)}
+.tile.c5[data-hot="1"] .v{color:var(--err)}
 /* Big tile numbers in mono — the signature typographic move.
    JetBrains Mono gives measurements weight; feels like an instrument, not a dashboard tile. */
-.tile .v{font-family:var(--mono);font-size:32px;font-weight:600;letter-spacing:-.02em;margin-top:6px;line-height:1;font-variant-numeric:tabular-nums;color:var(--ink)}
+.tile .v{font-family:var(--disp);font-size:clamp(42px,4.2vw,56px);font-weight:800;letter-spacing:.005em;margin-top:2px;line-height:.88;font-variant-numeric:tabular-nums;color:var(--ink)}
 .tile .d{font-size:10px;color:var(--faint);margin-top:8px;display:flex;align-items:center;gap:5px}
 .tile .spark{position:absolute;bottom:0;left:0;right:0;height:36px;opacity:.18;pointer-events:none}.tile:hover .spark{opacity:.32}
 .trend{display:inline-flex;align-items:center;gap:2px;font-weight:700;font-size:10px;padding:1px 6px;border-radius:20px}
@@ -579,7 +583,7 @@ td{padding:9px 13px;border-bottom:1px solid var(--ln);vertical-align:top}tbody t
 .charts.overview-charts{grid-template-columns:320px 1fr}
 @media(max-width:1040px){.charts{grid-template-columns:1fr}.charts .wide{grid-column:auto}.charts.overview-charts{grid-template-columns:1fr}}
 @media(max-width:860px){.side,.side.collapsed{position:fixed;top:0;bottom:0;left:0;width:var(--sw);z-index:40;transform:translateX(-100%);transition:transform .22s;box-shadow:var(--sh)}.side.collapsed .hide-c{display:revert!important}.side.collapsed .logo-expand{display:none!important}.side.collapsed .sctog{display:grid!important}html.navopen .side{transform:translateX(0)}.scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:35;display:none}html.navopen .scrim{display:block}.top .burger{display:grid}.entry{grid-template-columns:1fr}.kbh{display:none}.rmeta{display:none}.atbar{padding:7px 14px;overflow-x:auto}.tiles{grid-template-columns:1fr}.tiles2{grid-template-columns:1fr}.scroll{padding:14px 14px 48px}.heatmap{font-size:7px;gap:1px}.replay-controls select{max-width:70px}.dbar{grid-template-columns:1fr}.cc .cc-row{flex-direction:column}.cc .cc-meta{width:100%}.srow{flex-direction:column}.srch{min-width:0}}
-@media(max-width:480px){.top h1{font-size:14px}.top{padding:10px 14px;gap:8px}.atbar .ab{padding:4px 8px;font-size:9.5px}.tile .v{font-size:24px}.replay-screen{font-size:11px;padding:12px}.alrt{flex-direction:column;gap:8px}.alrt .a-icon{width:28px;height:28px}.alrt .a-meta{flex-wrap:wrap;gap:6px}.a-note-input{flex-direction:column}.a-note-field{width:100%}.tw{overflow-x:auto}table{min-width:600px}.clip-tabs,.clip-tabs2{flex-wrap:wrap}}
+@media(max-width:480px){.top h1{font-size:14px}.top{padding:10px 14px;gap:8px}.atbar .ab{padding:4px 8px;font-size:9.5px}.tile .v{font-size:36px}.replay-screen{font-size:11px;padding:12px}.alrt{flex-direction:column;gap:8px}.alrt .a-icon{width:28px;height:28px}.alrt .a-meta{flex-wrap:wrap;gap:6px}.a-note-input{flex-direction:column}.a-note-field{width:100%}.tw{overflow-x:auto}table{min-width:600px}.clip-tabs,.clip-tabs2{flex-wrap:wrap}}
 /* print styles for executive summary */
 @media print{.side,.top,.atbar,.btt,.toasts,.kbh,.scrim,.logout-btn,.user-bar,.policy,.sfoot,.ab,.btn{display:none!important}.app{display:block}.main{display:block}.scroll{overflow:visible;padding:20px}.tile{box-shadow:none;border:1px solid #ddd;print-color-adjust:exact;-webkit-print-color-adjust:exact}.card{box-shadow:none;border:1px solid #ddd}}
 .scrim{display:none}
@@ -1246,7 +1250,7 @@ function renderList(){if(view==='table'){const d=records.slice().sort((a,b)=>{le
   const credCount=records.filter(r=>isCred(detectSensitive(r.text,r.window_title))).length;
   anim($('tcredv'),credCount);
   $('tcredd').textContent=credCount===1?'1 sensitive item detected':credCount+' sensitive items detected';
-  const tcred=$('tcred');if(credCount>0){tcred.classList.add('c4');tcred.style.setProperty('--err','#fb7185')}}
+  const tcred=$('tcred');tcred.setAttribute('data-hot',credCount>0?'1':'0')}
 function refreshTs(){document.querySelectorAll('.etime[data-ts]').forEach(el=>{const a=el.querySelector('.ago');if(a)a.textContent=ago(el.dataset.ts)})}setInterval(refreshTs,30000);
 /* clipboard per-device viewer */
 let clipDevice='';
